@@ -1,0 +1,516 @@
+# nats-nkeys
+
+NATS nkeys for Rust: the Ed25519 identities NATS uses for authentication, and the nkeys string
+encoding of their seeds and public keys. It is ported from the reference implementation,
+[Go nkeys](https://github.com/nats-io/nkeys), and keeps the API of the
+[`nkeys`](https://crates.io/crates/nkeys) crate, so moving to it is mostly a rename.
+
+```toml
+[dependencies]
+nats-nkeys = "0.1"
+```
+
+```rust
+use nats_nkeys::KeyPair;
+
+fn main() -> Result<(), nats_nkeys::error::Error> {
+    let user = KeyPair::new_user();
+    let sig = user.sign(b"nonce")?;
+    user.verify(b"nonce", &sig)?;
+
+    let seed = user.seed()?; // SU…, wiped when dropped
+    let user = KeyPair::from_seed(&seed)?;
+    let verifier = KeyPair::from_public_key(&user.public_key())?;
+    verifier.verify(b"nonce", &sig)?;
+    Ok(())
+}
+```
+
+## Keys
+
+A public key is 56 characters: a role letter, then the base32 encoding of the 32-byte key and a
+CRC-16. A seed is 58 characters, `S` and the role letter, then the seed and a CRC-16.
+
+| Letter | Role | Algorithm |
+|---|---|---|
+| `O` | operator | Ed25519 |
+| `A` | account | Ed25519 |
+| `U` | user | Ed25519 |
+| `N` | server | Ed25519 |
+| `C` | cluster | Ed25519 |
+| `X` | curve key, for sealing payloads | X25519 |
+
+A `KeyPair` holds Ed25519 keys only. It refuses a curve seed or public key rather than reading it
+as an Ed25519 key.
+
+## Strict parsing
+
+Only the one canonical string of each key is accepted. These are refused, where Go nkeys accepts
+some of them:
+
+- a line ending or any whitespace, anywhere, including a trailing newline;
+- lower case, padding (`=`), and any character outside `A-Z2-7`;
+- a wrong length, including the extra characters Go's base32 decoder ignores;
+- non-zero unused bits in the last character;
+- non-zero low bits in the prefix byte or in a seed's role byte.
+
+No NATS encoder emits any of these, so strictness refuses nothing a NATS tool writes. Trim the line
+ending when reading a key from a file, or read it with `read_key_file` or `parse_key_file`, which
+do (see [Credentials and key files](#credentials-and-key-files)).
+
+An Ed25519 public key that is a small-order point, as Go nkeys v0.4.17 refuses, or not a curve
+point at all is refused when it is parsed. Neither rule applies to curve (`X`) keys.
+`verify` accepts exactly what Go's `ed25519.Verify` accepts.
+
+## Moving from `nkeys`
+
+| `nkeys` 0.4 | `nats-nkeys` |
+|---|---|
+| `KeyPair::new(kp_type) -> KeyPair` | `-> Result<KeyPair>`; refuses `KeyPairType::Curve` |
+| `KeyPair::new_from_raw(KeyPairType::Curve, …)` gave an Ed25519 key with an `X` prefix | refused |
+| `KeyPair::from_seed("SX…")` gave a wrong Ed25519 key | refused: curve keys are `XKey`s |
+| `KeyPair::from_public_key("X…")` read an X25519 key as Ed25519 | refused |
+| unknown prefixes loaded as `Operator`; unknown names parsed as `Module` | refused with `InvalidPrefix` |
+| `impl From<u8> for KeyPairType` | `impl TryFrom<u8>` |
+| `KeyPairType::{Module, Service}`, `new_module`, `new_service`, prefixes `M` and `V` | removed; no NATS server or official library accepts them |
+| `seed() -> Result<String>` | `-> Result<SecretString>`, which derefs to `&str` and is wiped on drop |
+| `impl From<signature::Error>` and `From<data_encoding::DecodeError>` for `Error` | removed: no third-party type in the API |
+| small-order Ed25519 public keys accepted | refused, as in Go nkeys v0.4.17 |
+| the `cli` feature and the `nk` binary | removed; use `nats auth nkey` from the NATS CLI |
+| `KeyPairType`, `ErrorKind` exhaustive | `#[non_exhaustive]`: add a wildcard arm |
+| `XKey::new_with_rand` and `XKey::seal_with_rand`, which take `rand` 0.8 traits | removed: use `new`, `new_from_raw`, `seal` or `seal_with_nonce` |
+| `XKey::seal_with_nonce(…, Nonce)` | takes `[u8; 24]` |
+| `XKey::seed()` and `XKey::private_key() -> Result<String>` | `-> Result<SecretString>` |
+| `XKey::from_seed` with an Ed25519 seed: `InvalidPrefix` | `IncorrectKeyType`, as `KeyPair` refuses a curve seed |
+| `XKey::from_public_key` with an Ed25519 key: `InvalidPrefix` | `IncorrectKeyType`, small-order Ed25519 keys included |
+| `XKey::from_public_key` decoded any length before checking the key's 32 bytes | only the canonical 56-character string |
+| `XKey::seal` and `open` accepted a low-order peer | refused with the new `ErrorKind::InvalidPeerKey`, the check of RFC 7748 section 6.1 |
+| `XKey::new`, `seal` and `Default` absent on every wasm32 target | present on wasm32-wasip2; absent only on wasm32-unknown-unknown |
+
+Unchanged: `new_user`, `new_account`, `new_operator`, `new_cluster` and `new_server`;
+`XKey` with `new`, `new_from_raw`, `from_seed`, `from_public_key`, `seed`, `public_key`,
+`private_key`, `key_pair_type`, `seal`, `seal_with_nonce`, `open`, `Clone`, `Default` and the
+redacting `Debug`, under the `xkeys` feature as before;
+`public_key() -> String`; `sign() -> Result<Vec<u8>>`; `verify`; `key_pair_type`; `Clone`; the
+redacting `Debug`; the module-level `from_public_key` and `decode_seed`, which return a prefix
+byte and 32 bytes (the seed from `decode_seed` is not wiped); and the `error` module with `Error`,
+`Error::new`, `kind()`, `ErrorKind`, `as_str` and the `err!` macro.
+
+New, from Go nkeys: `is_valid_public_key`, `is_valid_public_user_key`, `…_account_key`,
+`…_server_key`, `…_cluster_key`, `…_operator_key` and `…_curve_key`; and `parse_decorated_jwt`,
+`parse_decorated_nkey` and `parse_decorated_user_nkey` for credentials files.
+
+New in this crate: `check_public_key`, which says why a key is refused, and `read_key_file` and
+`parse_key_file` for key files.
+
+## Credentials and key files
+
+A credentials (`.creds`) file, as `nsc` and the NATS CLI write it, holds a user JWT and the user's
+seed, each between two lines of dashes. The parsers follow Go nkeys' `ParseDecoratedJWT`,
+`ParseDecoratedNKey` and `ParseDecoratedUserNKey`:
+
+```rust
+fn main() -> Result<(), nats_nkeys::error::Error> {
+    let creds = "-----BEGIN NATS USER JWT-----\r\n\
+                 eyJ0eXAiOiJKV1QiLCJhbGciOiJlZDI1NTE5LW5rZXkifQ.e30.c2lnbmF0dXJl\r\n\
+                 ------END NATS USER JWT------\r\n\
+                 \r\n\
+                 -----BEGIN USER NKEY SEED-----\r\n\
+                 SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI\r\n\
+                 ------END USER NKEY SEED------\r\n";
+    let jwt = nats_nkeys::parse_decorated_jwt(creds)?;
+    let user = nats_nkeys::parse_decorated_user_nkey(creds)?;
+    let signature = user.sign(b"nonce from the server")?;
+    assert!(jwt.starts_with("eyJ"));
+    assert_eq!(signature.len(), 64);
+    Ok(())
+}
+```
+
+- A file is read first exactly as Go's parsers read it, and that reading is used whenever it gives
+  a usable JWT or seed, so the parsers return what Go returns wherever Go succeeds. Only if it
+  does not is the file read again with every line trimmed, so that spaces or tabs around the
+  lines, which break Go's reading, do not stop them. LF and CRLF files read the same either way.
+  The seed itself is always parsed strictly.
+- `parse_decorated_jwt` returns the value of the first block, or, in a file with no block, the
+  whole file, trimmed, if it is a single JWT-like token. It never returns a seed, nor text holding
+  one: a file whose first block is a seed, or a file with no block that is not a single token
+  (a key file, a file with a seed line), is refused.
+- `parse_decorated_nkey` takes the second block, or, with fewer than two blocks, the first line
+  starting with `SO`, `SA` or `SU`. As in Go, only operator, account and user seeds are taken.
+  `parse_decorated_user_nkey` also refuses any seed but a user seed.
+- The parsers take text. A file that is not UTF-8, such as one with a Latin-1 comment line, has
+  to be converted by the caller.
+
+For a key file, such as an `.nk` file holding one seed, `parse_key_file` returns the first line
+that, trimmed, is a seed or a public key, and `read_key_file` reads the file and returns that line
+in a `SecretString`. `read_key_file` reads the file as bytes, skipping lines that are not UTF-8,
+into a buffer it wipes whenever it grows and when it returns, so no copy is left in freed memory,
+FIFOs included; it refuses files over 1 MiB. Pass that, rather than raw file contents with
+their line ending, to `KeyPair::from_seed`. `read_key_file` is not available on
+wasm32-unknown-unknown, which has no file system.
+
+`examples/interop.rs` mirrors the NATS CLI's `nats auth nkey` (`gen`, `show`, `sign`, `verify`,
+`seal`, `unseal`) with the same arguments, files and output, so keys, signatures and sealed files
+pass between the two:
+
+```sh
+cargo run --example interop --features xkeys -- gen user --output user.nk --public
+cargo run --example interop --features xkeys -- sign message.txt user.nk > message.sig
+nats auth nkey verify message.txt message.sig user.nk
+```
+
+## Errors
+
+Every fallible function returns `nats_nkeys::error::Error`, with an `ErrorKind`. Messages say what
+was expected and what was found, and never include the key or seed that was passed in, so an
+error can be logged.
+
+## Other key types
+
+The top-level `KeyPair` is a key pair over algorithms, Ed25519 its one algorithm today; the
+concrete Ed25519 type is `nats_nkeys::ed25519::KeyPair`. `KeyPair`, `KeyPairType` and `ErrorKind`
+are `#[non_exhaustive]`. Outside the `ed25519` module, public keys and signatures cross the API as
+strings, slices and `Vec<u8>`, so other algorithms can be added in a minor release. Three
+exceptions are kept from the `nkeys` crate, all for the 32-byte keys of today:
+`KeyPair::new_from_raw` takes a `[u8; 32]` seed, and the module-level `from_public_key` and
+`decode_seed` return `(u8, [u8; 32])`. A key type with other sizes gets functions of its own.
+`XKey` is a concrete X25519 type, like those of the `ed25519` module, and takes and gives 32-byte
+keys and 24-byte nonces.
+
+## Curve keys: `XKey`, under the `xkeys` feature
+
+```toml
+nats-nkeys = { version = "0.1", features = ["xkeys"] }
+```
+
+`XKey` holds a curve (X25519) key pair, or the public half of one, and seals and opens payloads in
+the xkv1 format that Go nkeys' `Seal` and `Open` use: `xkv1`, a 24-byte nonce, then a NaCl box
+made with crypto_box's `SalsaBox` (X25519, XSalsa20 and Poly1305). Sealed messages pass both ways
+between this crate and Go nkeys, and `seal_with_nonce` produces Go's bytes exactly, for every
+peer it accepts.
+
+```rust
+#[cfg(feature = "xkeys")]
+{
+    use nats_nkeys::XKey;
+
+    let server = XKey::new();
+    let client = XKey::new();
+    // Each side knows only the other's public key.
+    let to_server = XKey::from_public_key(&server.public_key()).unwrap();
+    let from_client = XKey::from_public_key(&client.public_key()).unwrap();
+    let sealed = client.seal(b"secret", &to_server).unwrap();
+    assert_eq!(server.open(&sealed, &from_client).unwrap(), b"secret");
+}
+```
+
+**A crypto_box defect, worked around.** crypto_box 0.9.1's `SecretKey::from_bytes` reduces the
+clamped secret modulo the group order before the X25519 multiplication. RFC 7748, and Go, multiply
+by the clamped secret itself. The two agree for an honest peer, whose public key is in the
+prime-order subgroup, but not for a peer outside it (a point on the twist, or one with a
+small-order component): with crypto_box 0.9.1 as it is, boxes to and from such peers do not match
+Go's. nats-nkeys builds crypto_box's secret key from the unreduced clamped secret
+(`Scalar::from_bits`, which is why it turns on curve25519-dalek 4's `legacy_compatibility`
+feature), so its boxes match Go's for every peer it accepts. crypto_box fixed this after 0.9.1
+([RustCrypto/nacl-compat#177](https://github.com/RustCrypto/nacl-compat/pull/177), in the 0.10
+pre-releases); the workaround goes when a stable crypto_box release has the fix.
+
+`XKey::from_seed` takes only an `SX` seed and `XKey::from_public_key` only an `X` key; a
+`KeyPair` never holds a curve key. `from_public_key` accepts any 32-byte `X` key, as Go does.
+
+**Low-order peers.** `seal` and `open` refuse a peer, the recipient or the sender, whose X25519
+shared secret with the key is all zeros, with `ErrorKind::InvalidPeerKey`. That is the check of
+RFC 7748 section 6.1, which libsodium and Go's `crypto/ecdh` make. Every low-order point, on the
+curve or its twist and in any encoding, fails it, and no key made from a seed does. The check is
+made on the computed secret, in constant time. It is the one difference from Go nkeys v0.4.18 in
+`seal` and `open`: v0.4.18 seals to and opens from such a peer. Go's
+[nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101) makes the same check, so the
+difference goes when a Go nkeys release has it.
+
+**Not FIPS.** X25519 is not a FIPS-approved algorithm, so xkv1 is never FIPS-approved, whatever
+library computes it.
+
+**RUSTSEC-2026-0620.** crypto_box 0.9.1 uses the curve25519-dalek 4 line, and the `xkeys` feature
+sets that line's floor at 4.1.3, the last 4.x release that is not yanked. Every 4.x release is
+within the range of [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620), a bug
+in the AVX-512 backend. The advisory names 5.1.0 as the only patched version, and as of
+December 2026 upstream has published no 4.x release with the fix. The crate's use does not reach
+it: 4.1.3 compiles that backend only on a nightly compiler; the advisory covers Edwards and Ristretto
+multiplication by an attacker-chosen point, not the Montgomery-ladder X25519 that the box uses;
+and the feature turns on curve25519-dalek 4's `precomputed-tables`, so deriving a public key
+multiplies the fixed basepoint through a table rather than the vector backend. Ed25519 signing
+and verifying use curve25519-dalek 5.1, which is fixed. Without `xkeys`, no 4.x version is in
+your dependency tree.
+
+With `xkeys` on, `cargo audit` and `cargo deny` report the advisory against curve25519-dalek
+4.1.3. To record it after checking the reasoning above for your build:
+
+```toml
+# .cargo/audit.toml, for cargo audit
+[advisories]
+ignore = ["RUSTSEC-2026-0620"] # curve25519-dalek 4.1.3, through nats-nkeys' xkeys (crypto_box)
+
+# deny.toml, for cargo deny
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 through nats-nkeys' xkeys feature (crypto_box): X25519 only, AVX-512 backend not compiled on stable" },
+]
+```
+
+The ignore matches the advisory, not the version, so it would also hide curve25519-dalek 5.0.0;
+nats-nkeys' own 5.1.0 floor keeps 5.0.0 out of the tree.
+
+## Signing with AWS-LC: the `aws-lc` and `fips` features
+
+```toml
+[dependencies]
+nats-nkeys = { version = "0.1", features = ["fips"] }   # or "aws-lc"
+```
+
+Exactly one library signs and verifies Ed25519 in a build: ed25519-dalek by default, or aws-lc-rs
+with `aws-lc` (AWS-LC's default build, through aws-lc-sys) or `fips` (AWS-LC's FIPS code line,
+through aws-lc-fips-sys). With both on, the FIPS build signs, though aws-lc-sys is still compiled.
+Cargo unifies features across a build, so if any crate in the tree turns either on, every user of
+nats-nkeys in that build signs with AWS-LC. On wasm32 the two features change nothing: aws-lc-rs
+is not built there, and ed25519-dalek signs. No aws-lc-rs type appears in the API, and `XKey`
+stays on crypto_box, since AWS-LC has no NaCl box.
+
+**The same bytes and verdicts as Go.** Key parsing and the check of a signature's `S` are made by
+the crate, in front of either library, so both backends refuse the same keys and signatures. The
+tests run against whichever backend the build has: both sign Go's signatures byte for byte, and
+give Go nkeys' verdict on all 225 Ed25519 edge vectors and in the differential tests.
+
+AWS-LC's own verify differs from Go's `crypto/ed25519` on keys whose encoding is not canonical,
+in some of its builds. aws-lc-sys (the `aws-lc` feature, with or without assembly), and the FIPS
+build where it runs the s2n-bignum kernels (see below), refuse a key whose `y` is not below the
+field prime, and a key whose `x` is 0 with the sign bit set (−0). Go reduces `y` and ignores the
+sign of 0. The FIPS build's C code, which runs without assembly and on the other platforms,
+refuses neither, as Go.
+
+- Every −0 encoding is of a small-order point, (0, 1) or (0, −1), such as ed25519-speccheck case 11,
+  and so is every key whose reduced `y` gives a small-order point. The crate refuses those keys
+  when it parses them, as Go nkeys does, so its verdict is Go nkeys' whichever build verifies.
+- Any other key whose `y` is not below the prime is accepted, as Go nkeys accepts it. A signature
+  Go accepts for such a key needs the point's discrete logarithm, and no seed gives such a key,
+  since a seed's public key is always canonically encoded, so nobody holds one: every build
+  refuses every signature that can be made.
+
+**FIPS, as of 2026-12-04: the `fips` feature is not a validated module.** NIST's FIPS 140-3
+certificates #5596 and #5595 are for the AWS-LC 4 Cryptographic Module (static and dynamic),
+validated on 2026-11-19. What they cover is narrower than any build of this crate:
+
+- **The module.** Section 11.1 of each Security Policy defines it as AWS-LC FIPS 4.0.0, built from
+  the sources of aws/aws-lc commit 1276fc7d9cd0f509000294e9657914c3a23e65d2, with "no additions,
+  deletions, or alterations", by `cmake3 -DFIPS=1 -DCMAKE_BUILD_TYPE=RelWithDebInfo` (with
+  `-DBUILD_SHARED_LIBS=1` for the dynamic module) on Amazon Linux 2023. A module not installed
+  that way is "not considered a validated module".
+- **Ed25519 in the module.** Table 5 of each Security Policy (Approved Algorithms) lists EDDSA
+  KeyGen, SigGen and SigVer for "Curve - ED-25519", pure mode included, which is the mode this
+  crate uses. They are approved services of that module, AWS-LC FIPS 4.0.0 as section 11.1
+  defines it, not of a `fips` build of this crate.
+- **The environments.** Table 3 of each Security Policy lists the tested environments: Amazon
+  Linux 2023 on Amazon EC2 c6i.metal, r8g.metal-24xl and c7a.metal. Vendor-affirmed environments
+  are "N/A for this module". macOS, Windows and every other Linux distribution are outside it;
+  CI builds and tests `fips` on macOS and Linux runners as a software check, not as FIPS
+  environments.
+- **What `fips` builds.** aws-lc-fips-sys 0.14 (aws-lc-rs 1.19 requires `^0.14.2`), which builds
+  AWS-LC-FIPS 4.2.0 with its own CMake builder, on any operating system it supports. That is the
+  same FIPS-module code line, running in FIPS mode (`aws_lc_rs::try_fips_mode` succeeds), not the
+  module the Security Policy defines. AWS-LC FIPS 4.2.0's own service indicator does report the
+  Ed25519 signing and verifying calls this crate makes as approved services (checked on macOS
+  arm64).
+- **Linking an existing install.** aws-lc-fips-sys can link an AWS-LC already installed
+  elsewhere, through `AWS_LC_FIPS_SYS_SYSTEM_DIR`. That is untested with this crate, and whether
+  such an install is the validated module is for you to establish.
+- **Externally loaded keys.** The certificates carry the caveat "No assurance of minimum security
+  of SSPs (e.g., keys, bit strings) that are externally loaded, or of SSPs established with
+  externally loaded SSPs". Our reading, not a NIST statement: it covers every key pair this crate
+  builds under `fips`. `KeyPair::new` and the generators fill the seed from the operating system
+  through `getrandom` and load it into AWS-LC; `from_seed` and `new_from_raw` load a seed you
+  supply. A seed that AWS-LC generated, exported and loaded back is still loaded from outside.
+- **X25519**, and so xkv1 and `XKey`, is not a FIPS-approved algorithm and runs in crypto_box,
+  outside AWS-LC, whatever the feature.
+
+Whether a given build meets your FIPS requirement is your compliance call. The crate documents
+this and does not enforce it: features are additive, so `fips` does not turn off `xkeys` or key
+generation.
+
+**What is verified.** Ed25519's encode, decode, scalar-multiply and mod-n routines run AWS-LC's
+s2n-bignum kernels, machine-checked in HOL Light for functional correctness, constant time and
+memory safety, only where AWS-LC's build selects them:
+
+- aws-lc-sys (`aws-lc`): x86_64 and aarch64 under Linux, Apple platforms, OpenBSD, FreeBSD and
+  NetBSD, with assembly built; on x86_64 only if the assembler is new enough for ADX and AVX2
+  (`MY_ASSEMBLER_IS_TOO_OLD_FOR_ADX_AVX2` not set).
+- aws-lc-fips-sys (`fips`): the same, but not NetBSD, and on x86_64 only if the assembler is new
+  enough for AVX-512 (`MY_ASSEMBLER_IS_TOO_OLD_FOR_512AVX` not set).
+
+Elsewhere (Windows, other platforms, builds without assembly) AWS-LC runs its C code. Its field
+arithmetic (`third_party/fiat/curve25519_64.h` and `_32.h`) is generated by
+[fiat-crypto](https://github.com/mit-plv/fiat-crypto) (`unsaturated_solinas`, per the files'
+headers), which its README describes as synthesizing correct-by-construction code, with its proofs
+in Coq. The same README, under "Status of Backends", says that only the Bedrock2 backend has
+proofs of its output step and that "none of the other backends have any proofs about them"; these
+files come from the C backend. The curve code around that arithmetic is not machine-checked.
+AWS-LC's C glue, the aws-lc-rs layer and SHA-512 on arm64 are not verified anywhere. So the claim
+is curve kernels machine-checked, not verified signing. Both sys crates
+can also link an AWS-LC found on the system, through `OPENSSL_DIR` or pkg-config; then the version
+and kernel statements above may not hold.
+
+**Building.**
+
+- `aws-lc` needs a C compiler. On Windows x86_64, nats-nkeys turns on aws-lc-rs' `prebuilt-nasm`
+  for aws-lc-sys, so the `aws-lc` build needs no NASM install.
+- `fips` needs a C compiler, CMake, Perl and Go everywhere. On every Windows target it also needs
+  Ninja, which aws-lc-fips-sys uses as the CMake generator there, and libclang, since it ships no
+  pregenerated Windows bindings; on Windows x86_64 also NASM, since it ships no prebuilt NASM
+  objects. CI builds and tests `fips` on Linux and macOS, not on Windows.
+- On macOS the FIPS build is a shared library, `libaws_lc_fips_0_14_4_crypto.dylib`, which the
+  binary loads through `@rpath`, and the binary is linked with no rpath entry. `cargo test` and
+  `cargo run` find it in the build directory. A binary run on its own needs an rpath added at link
+  time, for example `-C link-arg=-Wl,-rpath,@executable_path` with the library copied next to it,
+  or `DYLD_LIBRARY_PATH` set to the library's directory. On Linux the FIPS build is linked
+  statically.
+
+**Licences.** aws-lc-rs is `ISC AND (Apache-2.0 OR ISC)`. aws-lc-sys 0.47.0 is `ISC AND
+(Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND
+(Apache-2.0 OR ISC OR MIT-0)`. aws-lc-fips-sys 0.14.4 is `ISC AND (Apache-2.0 OR ISC) AND OpenSSL`,
+and the OpenSSL licence's terms include an advertising clause. `deny-aws-lc.toml` checks that
+graph, allowing ISC and OpenSSL only for the crates that carry them.
+
+## Secrets
+
+A key pair owns one copy of its seed per signing library:
+
+- **ed25519-dalek**, the default: one copy, inside ed25519-dalek's signing key, wiped when the key
+  pair, or any clone of it, is dropped.
+- **AWS-LC**, with `aws-lc` or `fips`: two copies. The crate's own, wiped when the key pair or
+  clone is dropped, is what `seed()` encodes. AWS-LC's, inside its key object, is shared by the
+  clones of a key pair, and AWS-LC wipes it when it frees the object, after the last clone is
+  dropped (with AWS-LC's default allocator; a custom allocator installed in AWS-LC decides for
+  itself). The crate never reads the seed back from aws-lc-rs, whose `seed()` returns an unwiped
+  copy.
+
+An `XKey` owns one copy of its seed, in a buffer wiped when
+it, or any clone of it, is dropped. `seed()`, and `XKey::private_key()`, return a `SecretString`,
+wiped on drop and redacted by `Debug`. Seeds are decoded and encoded in buffers that are wiped.
+`decode_seed` returns the raw seed by value, unwiped, for compatibility; prefer
+`KeyPair::from_seed` or `XKey::from_seed`.
+
+Wiping on drop shortens how long a secret stays in memory; it does not guarantee that no copy
+remains. These copies are not wiped:
+
+- **Moves.** Rust moves a value by copying its bytes and does not clear the place it leaves, so
+  moving a signing key into a key pair, a key pair out of a constructor, or an `XKey` can leave an
+  unwiped copy of the seed in a stack frame. With AWS-LC the crate's own copy moves the same way;
+  AWS-LC's stays where AWS-LC allocated it.
+- **Arguments by value.** The `[u8; 32]` passed to `KeyPair::new_from_raw` or
+  `XKey::new_from_raw`: the crate wipes only its own copy.
+- **The codec.** Its local variables hold seed bits while a seed is encoded or decoded.
+- **`XKey` construction.** Deriving the public key builds crypto_box's `SecretKey` once from a
+  copy of the seed.
+- **Each `XKey::seal` and `open`.** The call copies the seed, clamps it (another copy), and builds
+  crypto_box's `SecretKey` from the clamped value. The X25519 shared secret it computes for the
+  all-zero check is held in a buffer wiped on drop. crypto_box 0.9.1 wipes the `SecretKey`'s scalar
+  when it is dropped but not its copy of the key bytes
+  ([RustCrypto/nacl-compat#191](https://github.com/RustCrypto/nacl-compat/issues/191)); that is
+  tracked until a crypto_box release fixes it. Both Montgomery ladders' intermediate values and the
+  Poly1305 state are not wiped either. crypto_box does wipe the shared secret and the box key it
+  derives.
+
+The base32 and CRC code is not constant-time, as in Go nkeys.
+
+## Targets and features
+
+Key generation (`KeyPair::new`, `new_user` and the like, and `XKey::new`) and `XKey::seal` use the
+operating system's random number generator through `getrandom`, on every target but
+wasm32-unknown-unknown, which has none. There, build key pairs with `KeyPair::new_from_raw` or
+`XKey::new_from_raw` from randomness you supply, and seal with `XKey::seal_with_nonce`. The crate
+builds for wasm32-unknown-unknown and wasm32-wasip2, with and without `xkeys`. On
+wasm32-unknown-unknown, `read_key_file` is left out too; `parse_key_file` and the credentials
+parsers, which take the contents, are there.
+
+| Feature | Default | Gives |
+|---|---|---|
+| `xkeys` | off | `XKey`: curve keys and the xkv1 box, through crypto_box 0.9.1 |
+| `aws-lc` | off | Ed25519 signing and verifying through aws-lc-rs on AWS-LC's default build, in place of ed25519-dalek; nothing on wasm32 |
+| `fips` | off | the same through AWS-LC's FIPS code line, aws-lc-fips-sys (not a validated module; needs CMake, Perl and Go, on Windows also Ninja and libclang, and on Windows x86_64 also NASM); nothing on wasm32 |
+
+The minimum supported Rust version is 1.85.
+
+## Dependencies
+
+| Crate | Why |
+|---|---|
+| ed25519-dalek 3 | Ed25519 signing and verifying, with its `fast` and `zeroize` features |
+| curve25519-dalek, at least 5.1.0 | the canonical-S check in `verify`; the floor keeps 5.0.0, affected by RUSTSEC-2026-0620, out of the resolution |
+| zeroize | wiping secrets |
+| getrandom 0.4 | key generation and seal nonces, on targets with an OS random number generator |
+| aws-lc-rs 1.19, with `aws-lc` or `fips`, not on wasm32 | Ed25519 signing and verifying through AWS-LC, default features off; `prebuilt-nasm` on Windows |
+| crypto_box 0.9.1, with `xkeys` | the xkv1 box: `SalsaBox`, default features off |
+| curve25519-dalek, at least 4.1.3, with `xkeys` | the 4.x line crypto_box uses: its floor, `precomputed-tables` (see RUSTSEC-2026-0620 above), `legacy_compatibility` for the crypto_box workaround above, and `zeroize`, which crypto_box 0.9.1 already turns on, named so the wiping of the scalar and of the low-order check's shared secret does not depend on that |
+| subtle 2.6, with `xkeys` | the constant-time comparison of the all-zero X25519 check in `seal` and `open` |
+
+## Testing
+
+```sh
+cargo test
+cargo test --features xkeys
+cargo test --features xkeys,aws-lc   # also fips, which needs CMake, Perl and Go
+cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summary
+```
+
+`tests/data/README.md` says where each data file comes from.
+
+- **The nkeys spec's conformance vectors.** The crate agrees with every vector it runs, except
+  two permitted rejections of Ed25519 keys that are not curve points
+  (`tests/data/deviations.txt`). Without the `xkeys` feature it does not run the curve key pair
+  cases, which need `XKey`.
+- **Go nkeys' vectors** (`tests/go_vectors.rs`), written by the Go program in `govectors/` with
+  the Go nkeys version its `go.mod` pins: keys, signatures and sealed payloads byte for byte, and
+  parsing, where Go accepts what the crate refuses only in the listed deliberate classes (line
+  endings, extra characters, unused bits, masked low bits, bytes after a `0xff`, curve keys
+  without a length check, and keys that are not curve points), and in one operation class: Go
+  nkeys v0.4.18 seals to and opens from low-order peers, which the crate decodes and then refuses
+  in `seal` and `open`. CI writes the file again and
+  fails if it differs; a weekly read-only job writes it with the latest Go nkeys release and
+  fails, with the diff, if anything changes, so a maintainer can bump the pin by hand.
+- **The `nkeys` crate** (`tests/differential.rs`), version 0.4.5, as a dev-dependency: the same
+  seeds, public keys, signatures and boxes for random keys, each opening the other's, and every
+  parse on which the two disagree in a known class.
+- **Ed25519 edge vectors** from ed25519-speccheck and Wycheproof, with Go's verdicts: the crate
+  gives Go nkeys' verdict on every case.
+- **Fuzzing** (`fuzz/`, with cargo-fuzz on nightly): key and seed parsing, the credentials
+  parsers, `open`, and round trips.
+
+```sh
+cargo +nightly fuzz run decode_public_key   # also decode_seed, creds, open, round_trip
+```
+
+CI runs the tests with each signing backend: ed25519-dalek, `aws-lc` and `fips`, each with and
+without `xkeys` (`fips` on Linux and macOS only). It also checks the crate without
+dev-dependencies, and runs cargo-deny on the default features (`deny.toml`, no advisory
+exception), on `xkeys` (`deny-xkeys.toml`, the one exception above), and on `aws-lc` and `fips`
+(`deny-aws-lc.toml`, no exception, with AWS-LC's licences).
+
+## The verified core
+
+The codec core, `src/codec.rs`, is base32, CRC-16, the prefix and role rules, and the role checks
+of the key pair, which decide before the signature library is called. It is written in the
+subset of Rust that [Charon](https://github.com/AeneasVerif/charon) and
+[Aeneas](https://github.com/AeneasVerif/aeneas) translate to Lean, so it can be proved equal to a
+specification of the format as it ships. `fv/` compiles the file on its own, under `#![no_std]`
+with no dependencies, and `scripts/check-aeneas.sh` runs Charon and Aeneas on it and fails on any
+error, `sorry` or `axiom` in the generated Lean. CI runs the same check.
+
+```sh
+CHARON=/path/to/charon AENEAS=/path/to/aeneas scripts/check-aeneas.sh
+```
+
+Use the `charon` that ships with the Aeneas release, and the Rust nightly its `rust-toolchain`
+file names.
+
+## License
+
+Apache-2.0. Copyright The NATS Authors.

@@ -1,0 +1,274 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: test (${{ matrix.toolchain }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # 1.85 is the minimum supported Rust version.
+        toolchain: ["1.85.0", stable]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
+      - run: cargo +${{ matrix.toolchain }} test --locked
+      - run: cargo +${{ matrix.toolchain }} test --locked --features xkeys
+
+  aws-lc:
+    # The aws-lc signing backend: aws-lc-rs on AWS-LC's default build (aws-lc) on every OS, and
+    # on its FIPS build (fips), which needs CMake, Perl and Go, on Linux and macOS, where
+    # aws-lc-fips-sys ships pregenerated bindings, so libclang is not needed. Windows builds of
+    # aws-lc use the NASM objects aws-lc-sys ships (Cargo.toml turns on prebuilt-nasm there);
+    # fips on Windows would also need NASM, libclang and Ninja, and is not built.
+    name: aws-lc (${{ matrix.toolchain }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        toolchain: ["1.85.0", stable]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
+      - run: cargo +${{ matrix.toolchain }} test --locked --features aws-lc
+      - run: cargo +${{ matrix.toolchain }} test --locked --features xkeys,aws-lc
+      - if: runner.os != 'Windows'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: govectors/go.mod
+          cache: false
+      - name: Check the FIPS build's tools
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          cmake --version
+          perl -v > /dev/null
+          go version
+      - if: runner.os != 'Windows'
+        run: |
+          cargo +${{ matrix.toolchain }} test --locked --features fips
+          cargo +${{ matrix.toolchain }} test --locked --features xkeys,fips
+          cargo +${{ matrix.toolchain }} test --locked --features aws-lc,fips
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: rustup toolchain install nightly --profile minimal --component rustfmt
+      - run: cargo +stable clippy --all-targets --locked -- -D warnings
+      - run: cargo +stable clippy --all-targets --locked --features xkeys -- -D warnings
+      - run: cargo +stable clippy --all-targets --locked --features xkeys,aws-lc -- -D warnings
+      # Any crate in a dependent's tree can turn on ed25519-dalek's legacy_compatibility, which
+      # relaxes its check of a signature's S; verify must still refuse a non-canonical S.
+      - name: Test with ed25519-dalek's legacy_compatibility on
+        run: |
+          cargo +stable test --locked --features ed25519-dalek/legacy_compatibility
+          cargo +stable test --locked --features xkeys,ed25519-dalek/legacy_compatibility
+          cargo +stable test --locked --features xkeys,aws-lc,ed25519-dalek/legacy_compatibility
+      - run: cargo +nightly fmt --check
+      - run: cargo +stable doc --no-deps --locked --features xkeys
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo +stable doc --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo +stable doc --no-deps --locked --features xkeys,aws-lc
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  wasm:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # wasm32-unknown-unknown builds without key generation and XKey::seal, which need an
+        # OS RNG; wasm32-wasip2 builds with them. aws-lc-rs is not built for wasm32: with the
+        # aws-lc or fips feature, ed25519-dalek still signs there.
+        target: [wasm32-unknown-unknown, wasm32-wasip2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+      - run: cargo +stable build --locked --target ${{ matrix.target }}
+      - run: cargo +stable build --locked --target ${{ matrix.target }} --features xkeys
+      - run: cargo +stable build --locked --target ${{ matrix.target }} --features xkeys,aws-lc,fips
+
+  no-dev-deps:
+    # The wasmCloud `nkeys` dev-dependency turns on features of its own in shared dependencies,
+    # so check the crate as its users build it, without dev-dependencies.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo +nightly check -Z avoid-dev-deps --locked
+      - run: cargo +nightly check -Z avoid-dev-deps --locked --features xkeys
+      - run: cargo +nightly check -Z avoid-dev-deps --locked --features xkeys,aws-lc
+
+  deny:
+    # cargo-deny without dev-dependencies, three times: the default features with no advisory
+    # exception, xkeys with the one documented exception (deny-xkeys.toml), and the aws-lc and
+    # fips backends with no exception and AWS-LC's licences (deny-aws-lc.toml).
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [deny.toml, deny-xkeys.toml, deny-aws-lc.toml]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          arguments: --config ${{ matrix.config }}
+
+  go-vectors:
+    # The committed Go vectors are what govectors writes with the pinned Go nkeys.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: govectors/go.mod
+          cache: false
+      - name: Regenerate and compare
+        working-directory: govectors
+        run: |
+          go run . > "$RUNNER_TEMP/go-vectors.json"
+          cmp "$RUNNER_TEMP/go-vectors.json" ../tests/data/go-vectors.json
+
+  fuzz:
+    # Lints the fuzz crate, builds every target, and runs each for a short while from the
+    # committed seeds and dictionary; no input may panic.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal --component clippy,rustfmt
+      - name: Lint the fuzz crate
+        working-directory: fuzz
+        run: |
+          cargo +nightly fmt --check
+          cargo +nightly clippy --locked --all-targets -- -D warnings
+      - run: cargo +nightly install cargo-fuzz --locked --version 0.13.2
+      - run: cargo +nightly fuzz build
+      - name: Run each target for 60 seconds
+        run: |
+          for t in $(cargo +nightly fuzz list); do
+            mkdir -p "fuzz/corpus/$t"
+            cargo +nightly fuzz run "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" -- \
+              -dict=fuzz/nkeys.dict -max_total_time=60
+          done
+
+  example:
+    # Builds examples/interop.rs and runs each of its commands once: gen, show, sign, verify,
+    # seal and unseal; with each signing backend.
+    name: example (${{ matrix.features }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [xkeys, "xkeys,aws-lc", "xkeys,fips"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - if: contains(matrix.features, 'fips')
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: govectors/go.mod
+          cache: false
+      - run: cargo +stable build --locked --example interop --features "$FEATURES"
+        env:
+          FEATURES: ${{ matrix.features }}
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          nk=target/debug/examples/interop
+          cd "$RUNNER_TEMP"
+          nk="$GITHUB_WORKSPACE/$nk"
+          "$nk" gen user --output user.nk --public
+          test "$("$nk" show user.nk)" = "$(tail -n 1 user.nk)"
+          head -c 1000 /dev/urandom > data
+          "$nk" sign data user.nk > data.sig
+          "$nk" verify data data.sig user.nk | grep -qx "Verified OK"
+          tail -n 1 user.nk > user.pub
+          "$nk" verify data data.sig user.pub | grep -qx "Verified OK"
+          if "$nk" verify user.nk data.sig user.pub; then exit 1; fi
+          "$nk" gen curve --output a.nk --public
+          "$nk" gen x25519 --output b.nk --public
+          "$nk" seal data a.nk "$(tail -n 1 b.nk)" --output data.sealed
+          "$nk" unseal data.sealed b.nk "$(tail -n 1 a.nk)" --output data.opened
+          cmp data data.opened
+          printf 'entropy-for-a-deterministic-key' | head -c 32 > ent
+          printf '0' >> ent
+          "$nk" gen user --entropy ent --output fixed.nk
+          "$nk" gen user --entropy ent | cmp - fixed.nk
+
+  aeneas:
+    # Keeps src/codec.rs in the subset of Rust that Charon and Aeneas translate to Lean: fails on
+    # any error, `sorry` or `axiom` in the generated Lean. See scripts/check-aeneas.sh.
+    runs-on: ubuntu-latest
+    env:
+      # The Aeneas nightly release, which bundles the Charon it reads (0.1.329), and the Rust
+      # nightly named in that release's rust-toolchain file.
+      AENEAS_RELEASE: nightly-2026.11.29-b434e6e
+      AENEAS_SHA256: 13a645e127e8db6975e0c8a5857880c2c9d344d350207724a4fba37f2f491d2a
+      CHARON_TOOLCHAIN: nightly-2026-11-25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Aeneas and Charon
+        run: |
+          mkdir -p "$RUNNER_TEMP/aeneas"
+          cd "$RUNNER_TEMP/aeneas"
+          curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 \
+            --output aeneas.tar.gz \
+            "https://github.com/AeneasVerif/aeneas/releases/download/${AENEAS_RELEASE}/aeneas-linux-x86_64.tar.gz"
+          echo "${AENEAS_SHA256}  aeneas.tar.gz" | sha256sum --check --strict
+          tar xzf aeneas.tar.gz
+          grep -q "channel = \"${CHARON_TOOLCHAIN}\"" rust-toolchain
+      - name: Install the Rust nightly Charon needs
+        run: |
+          rustup toolchain install "$CHARON_TOOLCHAIN" --profile minimal \
+            --component rustc-dev,llvm-tools,rust-src
+      - name: Check the codec core
+        run: |
+          CHARON="$RUNNER_TEMP/aeneas/charon" AENEAS="$RUNNER_TEMP/aeneas/aeneas" \
+            scripts/check-aeneas.sh
+      - name: Keep the generated Lean
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aeneas-lean
+          path: |
+            target/aeneas/lean/
+            target/aeneas/*.log
+          if-no-files-found: ignore

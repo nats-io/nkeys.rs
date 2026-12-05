@@ -1,0 +1,18 @@
+# Cases nats-nkeys does not offer: one operation name or case id per line. The harness skips
+# them and reports them apart from agreements and deviations. See README.md in this directory.
+
+# Built without the xkeys feature, the curve key pairs are not offered either; they are listed
+# in not-offered-without-xkeys.txt, which the harness adds only then.
+
+# The encoders take a role and a 32-byte array, so a prefix that is no role (S, P, or a byte
+# that is no prefix) and a 31- or 33-byte key cannot reach them.
+encode-public/wrong-role/seed-prefix
+encode-public/wrong-role/private-prefix
+encode-public/wrong-role/unknown-prefix
+encode-public/length/31
+encode-public/length/33
+encode-seed/wrong-role/seed-prefix
+encode-seed/wrong-role/private-prefix
+encode-seed/wrong-role/unknown-prefix
+encode-seed/length/31
+encode-seed/length/33

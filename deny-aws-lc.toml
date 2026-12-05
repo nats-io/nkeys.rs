@@ -1,0 +1,36 @@
+# cargo-deny for nats-nkeys with the aws-lc signing backend, both builds (the aws-lc and fips
+# features), without dev-dependencies:
+#
+#   cargo deny --config deny-aws-lc.toml check
+#
+# No advisory exception. The licence list is deny.toml's; the licences only AWS-LC brings in are
+# allowed for the crates that carry them: ISC for aws-lc-rs, aws-lc-sys, aws-lc-fips-sys and
+# libloading (which aws-lc-fips-sys builds with), and OpenSSL for aws-lc-fips-sys. xkeys adds
+# nothing to this graph that deny-xkeys.toml does not check.
+
+[graph]
+exclude-dev = true
+features = ["aws-lc", "fips"]
+
+[advisories]
+ignore = []
+yanked = "deny"
+
+[licenses]
+allow = ["Apache-2.0", "MIT", "BSD-3-Clause", "Unicode-3.0"]
+exceptions = [
+    { crate = "aws-lc-rs", allow = ["ISC"] },
+    { crate = "aws-lc-sys", allow = ["ISC"] },
+    { crate = "aws-lc-fips-sys", allow = ["ISC", "OpenSSL"] },
+    { crate = "libloading", allow = ["ISC"] },
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

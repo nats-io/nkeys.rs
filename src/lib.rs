@@ -1,0 +1,563 @@
+// Copyright 2026 The NATS Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! # nats-nkeys
+//!
+//! NATS nkeys for Rust: the Ed25519 identities NATS uses for authentication, and the nkeys
+//! string encoding of their seeds and public keys. It is ported from the reference
+//! implementation, [Go nkeys](https://github.com/nats-io/nkeys), and keeps the API of the
+//! `nkeys` crate, so moving to it is mostly a rename.
+//!
+//! ```
+//! use nats_nkeys::KeyPair;
+//!
+//! # fn main() -> Result<(), nats_nkeys::error::Error> {
+//! // Generate a user key pair.
+//! let user = KeyPair::new_user();
+//!
+//! // Sign with the full key pair, and verify.
+//! let msg = b"this is super secret";
+//! let sig = user.sign(msg)?;
+//! user.verify(msg, &sig)?;
+//!
+//! // The encoded seed is the secret; it is wiped when dropped.
+//! let seed = user.seed()?;
+//! // The public key can be shared.
+//! let pk = user.public_key();
+//!
+//! // A full key pair again, from the seed.
+//! let user = KeyPair::from_seed(&seed)?;
+//! assert_eq!(user.public_key(), pk);
+//!
+//! // A key pair that can verify but not sign.
+//! let verifier = KeyPair::from_public_key(&pk)?;
+//! verifier.verify(msg, &sig)?;
+//! assert!(verifier.seed().is_err());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! ## Keys
+//!
+//! A public key is 56 characters: a role letter, then the base32 encoding of the key and a
+//! checksum. A seed is 58 characters starting with `S` and the role letter. The roles are
+//! **O** operator, **A** account, **U** user, **N** server and **C** cluster, all Ed25519, and
+//! **X**, a curve (X25519) key used to seal payloads, which a [`KeyPair`] never holds. A private
+//! key is encoded with **P**.
+//!
+//! Only the one canonical string of each key is accepted. Lower case, padding, a line ending,
+//! a wrong length, non-zero unused bits and stray low bits in the prefix or role are refused,
+//! where Go nkeys accepts some of them. Read keys from files with the line ending trimmed.
+//!
+//! An Ed25519 public key that is a small-order point, or not a curve point at all, is refused
+//! when it is parsed.
+//!
+//! ## Credentials and key files
+//!
+//! [`parse_decorated_jwt`], [`parse_decorated_nkey`] and [`parse_decorated_user_nkey`] read a
+//! credentials file as `nsc` and the NATS CLI write it, LF or CRLF, as Go nkeys'
+//! `ParseDecoratedJWT`, `ParseDecoratedNKey` and `ParseDecoratedUserNKey` do. [`parse_key_file`]
+//! and `read_key_file` find the nkey in a key file, line ending trimmed.
+//!
+//! ## Errors
+//!
+//! Every fallible function returns [`error::Error`], which carries an
+//! [`ErrorKind`](error::ErrorKind). Messages never include the key or seed passed in.
+//!
+//! ## Other key types
+//!
+//! [`KeyPair`] is a key pair over algorithms, Ed25519 its one algorithm today, and
+//! [`ed25519::KeyPair`] is the concrete Ed25519 type it wraps. [`KeyPair`], [`KeyPairType`]
+//! and [`ErrorKind`](error::ErrorKind) are `#[non_exhaustive]`. Outside the [`ed25519`] module,
+//! public keys and signatures cross the API as strings, slices and `Vec<u8>`, so other
+//! algorithms can be added in a minor release. Three exceptions are kept from the `nkeys` crate,
+//! all for the 32-byte keys of today: [`KeyPair::new_from_raw`] takes a `[u8; 32]` seed, and the
+//! module-level [`from_public_key`] and [`decode_seed`] return `(u8, [u8; 32])`. A key type with
+//! other sizes gets functions of its own. `XKey`, under `xkeys`, is a concrete X25519 type, like
+//! those of the [`ed25519`] module, and takes and gives 32-byte keys and 24-byte nonces.
+//!
+//! ## Curve keys
+//!
+//! With the `xkeys` feature, `XKey` holds a curve (X25519) key pair, or the public half of one,
+//! and seals and opens payloads in the xkv1 format of Go nkeys' `Seal` and `Open`, with
+//! crypto_box's `SalsaBox`. The feature is off by default.
+//!
+//! ## Features and targets
+//!
+//! Key generation ([`KeyPair::new`], [`KeyPair::new_user`] and the like, and `XKey::new`) and
+//! `XKey::seal` use the operating system's random number generator through `getrandom`. They
+//! are available on every target but wasm32-unknown-unknown, which has none; there, build keys
+//! with [`KeyPair::new_from_raw`] or `XKey::new_from_raw` from randomness you supply, and seal
+//! with `XKey::seal_with_nonce`. `read_key_file` is left out there too, since that target has no
+//! file system.
+//!
+//! Ed25519 is signed and verified with ed25519-dalek by default. The `aws-lc` feature signs and
+//! verifies with aws-lc-rs on AWS-LC's default build instead, and `fips` with AWS-LC's FIPS
+//! code line in FIPS mode, which is not by itself a validated module; the README says what the
+//! FIPS certificates cover. Exactly one library signs and verifies in a build, and the two give
+//! the same signatures and the same verdicts: key parsing and the check of a signature's `S` are
+//! made by the crate, in front of either. On wasm32, where aws-lc-rs is not built, the two
+//! features change nothing.
+
+#![forbid(unsafe_code)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
+mod backend;
+mod codec;
+mod creds;
+pub mod ed25519;
+pub mod error;
+mod secret;
+#[cfg(test)]
+mod vectors;
+#[cfg(feature = "xkeys")]
+mod xkeys;
+
+use core::fmt;
+use core::str::FromStr;
+
+pub use codec::KeyPairType;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub use creds::read_key_file;
+pub use creds::{
+    parse_decorated_jwt, parse_decorated_nkey, parse_decorated_user_nkey, parse_key_file,
+};
+pub use secret::SecretString;
+#[cfg(feature = "xkeys")]
+#[cfg_attr(docsrs, doc(cfg(feature = "xkeys")))]
+pub use xkeys::XKey;
+
+use codec::CodecError;
+
+/// The README's examples, compiled and run as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
+use error::Error;
+
+type Result<T> = core::result::Result<T, Error>;
+
+// ---------------------------------------------------------------------------------------------
+// The key pair over algorithms
+
+/// A key pair, or the public half of one, of any algorithm the crate supports.
+///
+/// Ed25519 is the one algorithm today. The type is `#[non_exhaustive]`, so other algorithms can
+/// be added without a breaking release; code matching on it needs a wildcard arm. Most code
+/// never matches: the methods below work for every algorithm.
+///
+/// `Debug` shows only the role; the seed is wiped when the key pair, or any clone of it, is
+/// dropped.
+#[non_exhaustive]
+#[derive(Clone)]
+pub enum KeyPair {
+    /// An Ed25519 key pair: an operator, account, user, server or cluster key.
+    Ed25519(ed25519::KeyPair),
+}
+
+impl fmt::Debug for KeyPair {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            KeyPair::Ed25519(kp) => fmt::Debug::fmt(kp, f),
+        }
+    }
+}
+
+impl KeyPair {
+    /// Generates a key pair of the given role from the operating system's random number
+    /// generator.
+    ///
+    /// Refuses [`KeyPairType::Curve`] with
+    /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType): curve keys are `XKey`s. Fails
+    /// with [`SignatureError`](error::ErrorKind::SignatureError) if the random number generator
+    /// fails.
+    ///
+    /// Not available on wasm32-unknown-unknown; use [`new_from_raw`](Self::new_from_raw)
+    /// there.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub fn new(kp_type: KeyPairType) -> Result<KeyPair> {
+        ed25519::KeyPair::new(kp_type).map(KeyPair::Ed25519)
+    }
+
+    /// Builds an Ed25519 key pair of the given role from 32 bytes used as the seed.
+    ///
+    /// The bytes must come from a cryptographically secure random source. Refuses
+    /// [`KeyPairType::Curve`] with
+    /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType).
+    pub fn new_from_raw(kp_type: KeyPairType, random_bytes: [u8; 32]) -> Result<KeyPair> {
+        ed25519::KeyPair::new_from_raw(kp_type, random_bytes).map(KeyPair::Ed25519)
+    }
+
+    /// Generates a user key pair, whose seed starts `SU` and public key `U`.
+    ///
+    /// # Panics
+    ///
+    /// If the operating system's random number generator fails.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub fn new_user() -> KeyPair {
+        KeyPair::Ed25519(ed25519::KeyPair::new_user())
+    }
+
+    /// Generates an account key pair, whose seed starts `SA` and public key `A`.
+    ///
+    /// # Panics
+    ///
+    /// If the operating system's random number generator fails.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub fn new_account() -> KeyPair {
+        KeyPair::Ed25519(ed25519::KeyPair::new_account())
+    }
+
+    /// Generates an operator key pair, whose seed starts `SO` and public key `O`.
+    ///
+    /// # Panics
+    ///
+    /// If the operating system's random number generator fails.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub fn new_operator() -> KeyPair {
+        KeyPair::Ed25519(ed25519::KeyPair::new_operator())
+    }
+
+    /// Generates a cluster key pair, whose seed starts `SC` and public key `C`.
+    ///
+    /// # Panics
+    ///
+    /// If the operating system's random number generator fails.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub fn new_cluster() -> KeyPair {
+        KeyPair::Ed25519(ed25519::KeyPair::new_cluster())
+    }
+
+    /// Generates a server key pair, whose seed starts `SN` and public key `N`.
+    ///
+    /// # Panics
+    ///
+    /// If the operating system's random number generator fails.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub fn new_server() -> KeyPair {
+        KeyPair::Ed25519(ed25519::KeyPair::new_server())
+    }
+
+    /// Builds a key pair from an encoded seed, such as `SUAM…`.
+    ///
+    /// Only the canonical encoding is accepted: exactly 58 characters, upper case, no padding
+    /// and no line ending. Refuses a curve seed (`SX…`) with
+    /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType): use `XKey::from_seed` under the
+    /// `xkeys` feature.
+    pub fn from_seed(source: &str) -> Result<KeyPair> {
+        ed25519::KeyPair::from_seed(source).map(KeyPair::Ed25519)
+    }
+
+    /// Builds a public-only key pair from an encoded public key, such as `UAB3…`, which can
+    /// verify signatures but not sign.
+    ///
+    /// Only the canonical encoding is accepted. Refuses a curve key (`X…`) with
+    /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType), and an Ed25519 key that is
+    /// small-order or not a curve point with [`VerifyError`](error::ErrorKind::VerifyError).
+    pub fn from_public_key(source: &str) -> Result<KeyPair> {
+        ed25519::KeyPair::from_public_key(source).map(KeyPair::Ed25519)
+    }
+
+    /// The encoded public key, such as `UAB3…`.
+    pub fn public_key(&self) -> String {
+        match self {
+            KeyPair::Ed25519(kp) => kp.public_key(),
+        }
+    }
+
+    /// Signs `input`, returning the signature.
+    ///
+    /// Fails with [`SignatureError`](error::ErrorKind::SignatureError) if the key pair has no
+    /// seed.
+    pub fn sign(&self, input: &[u8]) -> Result<Vec<u8>> {
+        match self {
+            KeyPair::Ed25519(kp) => kp.sign(input),
+        }
+    }
+
+    /// Verifies that `sig` is a valid signature of `input` by this key pair's public key.
+    ///
+    /// Fails with [`InvalidSignatureLength`](error::ErrorKind::InvalidSignatureLength) if `sig`
+    /// has the wrong length for the algorithm and [`VerifyError`](error::ErrorKind::VerifyError)
+    /// if it does not verify.
+    pub fn verify(&self, input: &[u8], sig: &[u8]) -> Result<()> {
+        match self {
+            KeyPair::Ed25519(kp) => kp.verify(input, sig),
+        }
+    }
+
+    /// The encoded seed, such as `SUAM…`, as a string wiped when dropped.
+    ///
+    /// Fails with [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType) if the key pair has
+    /// only a public key.
+    pub fn seed(&self) -> Result<SecretString> {
+        match self {
+            KeyPair::Ed25519(kp) => kp.seed(),
+        }
+    }
+
+    /// The role of this key pair.
+    pub fn key_pair_type(&self) -> KeyPairType {
+        match self {
+            KeyPair::Ed25519(kp) => kp.key_pair_type(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// KeyPairType
+
+impl fmt::Debug for KeyPairType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            KeyPairType::Server => "Server",
+            KeyPairType::Cluster => "Cluster",
+            KeyPairType::Operator => "Operator",
+            KeyPairType::Account => "Account",
+            KeyPairType::User => "User",
+            KeyPairType::Curve => "Curve",
+        })
+    }
+}
+
+impl FromStr for KeyPairType {
+    type Err = Error;
+
+    /// Parses a role name, ignoring ASCII case: `server`, `cluster`, `operator`, `account`,
+    /// `user` or `curve`. Any other name is refused with
+    /// [`InvalidPrefix`](error::ErrorKind::InvalidPrefix).
+    fn from_str(s: &str) -> Result<Self> {
+        const NAMES: [(&str, KeyPairType); 6] = [
+            ("server", KeyPairType::Server),
+            ("cluster", KeyPairType::Cluster),
+            ("operator", KeyPairType::Operator),
+            ("account", KeyPairType::Account),
+            ("user", KeyPairType::User),
+            ("curve", KeyPairType::Curve),
+        ];
+        NAMES
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(s))
+            .map(|(_, t)| t.clone())
+            .ok_or_else(|| {
+                err!(
+                    InvalidPrefix,
+                    "not a known key pair type; expected one of server, cluster, operator, \
+                     account, user or curve"
+                )
+            })
+    }
+}
+
+impl TryFrom<u8> for KeyPairType {
+    type Error = Error;
+
+    /// The role a public-key prefix byte names, such as `20 << 3` for a user. Any other byte
+    /// is refused with [`InvalidPrefix`](error::ErrorKind::InvalidPrefix).
+    fn try_from(prefix_byte: u8) -> Result<Self> {
+        codec::role_of_prefix_byte(prefix_byte).ok_or_else(|| {
+            err!(
+                InvalidPrefix,
+                "byte {:#04x} is not the prefix of a known key pair type",
+                prefix_byte
+            )
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Module-level decoding
+
+/// Decodes an encoded public key of any role, curve keys included, into its prefix byte and
+/// its 32 key bytes. Most code wants [`KeyPair::from_public_key`] instead.
+///
+/// Only the canonical encoding is accepted. An Ed25519 key that is small-order or not a curve
+/// point is refused with [`VerifyError`](error::ErrorKind::VerifyError); neither check applies
+/// to a curve (`X`) key, as in Go nkeys.
+pub fn from_public_key(source: &str) -> Result<(u8, [u8; 32])> {
+    decode_public_key_bytes(source.as_bytes())
+}
+
+/// Decodes an encoded seed of any role, curve seeds included, into its role's prefix byte
+/// (such as `20 << 3` for a user) and its 32 seed bytes. Most code wants
+/// [`KeyPair::from_seed`] instead.
+///
+/// The seed bytes are returned by value and are **not** wiped: the caller is responsible for
+/// them. Only the canonical encoding is accepted.
+pub fn decode_seed(source: &str) -> Result<(u8, [u8; 32])> {
+    decode_seed_bytes(source.as_bytes())
+}
+
+pub(crate) fn decode_public_key_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
+    let mut key = [0u8; 32];
+    let role = codec::decode_public_key(source, &mut key)
+        .map_err(|e| public_key_error(e, source.len()))?;
+    if codec::is_ed25519_role(&role) {
+        ed25519::parse_verifying_key(&key)?;
+    }
+    Ok((codec::prefix_byte(&role), key))
+}
+
+pub(crate) fn decode_seed_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
+    let mut raw = zeroize::Zeroizing::new([0u8; codec::RAW_SEED_LEN]);
+    let role = codec::decode_seed(source, &mut raw).map_err(|e| seed_error(e, source.len()))?;
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(&raw[2..34]);
+    Ok((codec::prefix_byte(&role), seed))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Typed public-key checks, from Go nkeys
+
+/// Checks that `source` is a valid encoded public key of the `expected` role.
+///
+/// A key that is valid but of another role is refused with
+/// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType); otherwise the refusals are those
+/// of [`from_public_key`]. The `is_valid_public_*` functions are this check as a `bool`.
+pub fn check_public_key(source: &str, expected: KeyPairType) -> Result<()> {
+    let (prefix, _) = from_public_key(source)?;
+    if prefix == codec::prefix_byte(&expected) {
+        Ok(())
+    } else {
+        let found = codec::role_of_prefix_byte(prefix).map_or("unknown", |r| role_name(&r));
+        Err(err!(
+            IncorrectKeyType,
+            "wrong role: expected {}, got {}",
+            role_name(&expected),
+            found
+        ))
+    }
+}
+
+/// Whether `source` is a valid encoded public key of any role, curve keys included. Go
+/// nkeys' `IsValidPublicKey`.
+pub fn is_valid_public_key(source: &str) -> bool {
+    from_public_key(source).is_ok()
+}
+
+/// Whether `source` is a valid encoded user public key. Go nkeys' `IsValidPublicUserKey`.
+pub fn is_valid_public_user_key(source: &str) -> bool {
+    check_public_key(source, KeyPairType::User).is_ok()
+}
+
+/// Whether `source` is a valid encoded account public key. Go nkeys'
+/// `IsValidPublicAccountKey`.
+pub fn is_valid_public_account_key(source: &str) -> bool {
+    check_public_key(source, KeyPairType::Account).is_ok()
+}
+
+/// Whether `source` is a valid encoded server public key. Go nkeys' `IsValidPublicServerKey`.
+pub fn is_valid_public_server_key(source: &str) -> bool {
+    check_public_key(source, KeyPairType::Server).is_ok()
+}
+
+/// Whether `source` is a valid encoded cluster public key. Go nkeys'
+/// `IsValidPublicClusterKey`.
+pub fn is_valid_public_cluster_key(source: &str) -> bool {
+    check_public_key(source, KeyPairType::Cluster).is_ok()
+}
+
+/// Whether `source` is a valid encoded operator public key. Go nkeys'
+/// `IsValidPublicOperatorKey`.
+pub fn is_valid_public_operator_key(source: &str) -> bool {
+    check_public_key(source, KeyPairType::Operator).is_ok()
+}
+
+/// Whether `source` is a valid encoded curve (X25519) public key: exactly 56 characters and
+/// 32 key bytes. Go nkeys' `IsValidPublicCurveKey`, without its leniency on the length.
+pub fn is_valid_public_curve_key(source: &str) -> bool {
+    check_public_key(source, KeyPairType::Curve).is_ok()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Errors from the core
+
+fn role_name(role: &KeyPairType) -> &'static str {
+    match role {
+        KeyPairType::Server => "server",
+        KeyPairType::Cluster => "cluster",
+        KeyPairType::Operator => "operator",
+        KeyPairType::Account => "account",
+        KeyPairType::User => "user",
+        KeyPairType::Curve => "curve",
+    }
+}
+
+/// The error for a refused public key. Built from the core's reason and the input's length
+/// alone, so it cannot echo the input.
+pub(crate) fn public_key_error(e: CodecError, len: usize) -> Error {
+    match e {
+        CodecError::Length => err!(
+            InvalidKeyLength,
+            "expected a {}-byte public key, got {} bytes; the input must be the key alone, with no \
+             line ending or whitespace",
+            codec::ENCODED_PUBLIC_KEY_LEN,
+            len
+        ),
+        CodecError::Encoding => err!(CodecFailure, "not a canonical nkey encoding"),
+        CodecError::Checksum => err!(ChecksumFailure, "checksum mismatch"),
+        CodecError::Prefix => err!(InvalidPrefix, "not a known nkey public key type"),
+        CodecError::SmallOrder => ed25519::invalid_ed25519_key(),
+        CodecError::CurveRole => err!(
+            IncorrectKeyType,
+            "expected an Ed25519 public key, got a curve key; use XKey::from_public_key with \
+             the xkeys feature"
+        ),
+        CodecError::Ed25519Role => err!(
+            IncorrectKeyType,
+            "expected a curve public key, got an Ed25519 key; use KeyPair::from_public_key"
+        ),
+    }
+}
+
+/// The error for a refused seed. Built from the core's reason and the input's length alone,
+/// so it cannot echo the seed.
+pub(crate) fn seed_error(e: CodecError, len: usize) -> Error {
+    match e {
+        CodecError::Length => err!(
+            InvalidKeyLength,
+            "expected a {}-byte seed, got {} bytes; the input must be the key alone, with no line \
+             ending or whitespace",
+            codec::ENCODED_SEED_LEN,
+            len
+        ),
+        CodecError::Encoding => err!(CodecFailure, "not a canonical nkey encoding"),
+        CodecError::Checksum => err!(ChecksumFailure, "checksum mismatch"),
+        CodecError::Prefix => err!(InvalidPrefix, "not a known nkey seed type"),
+        CodecError::SmallOrder => ed25519::invalid_ed25519_key(),
+        CodecError::CurveRole => err!(
+            IncorrectKeyType,
+            "expected an Ed25519 seed, got a curve seed; use XKey::from_seed with the xkeys \
+             feature"
+        ),
+        CodecError::Ed25519Role => err!(
+            IncorrectKeyType,
+            "expected a curve seed, got an Ed25519 seed; use KeyPair::from_seed"
+        ),
+    }
+}
+
+impl fmt::Debug for CodecError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            CodecError::Length => "Length",
+            CodecError::Encoding => "Encoding",
+            CodecError::Checksum => "Checksum",
+            CodecError::Prefix => "Prefix",
+            CodecError::SmallOrder => "SmallOrder",
+            CodecError::CurveRole => "CurveRole",
+            CodecError::Ed25519Role => "Ed25519Role",
+        })
+    }
+}
