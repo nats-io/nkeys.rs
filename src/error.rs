@@ -60,10 +60,9 @@ pub enum ErrorKind {
     /// X25519 shared secret with this key: the check of RFC 7748 section 6.1, which every
     /// low-order point fails and no key made from a seed does.
     InvalidPeerKey,
-    /// A valid post-quantum key string, in the format of Go nkeys v0.5, that this build of the
-    /// crate cannot use: an ML-DSA key without the `pq` feature, or an X-Wing curve key, which
-    /// this version does not support. [`is_post_quantum_key`](crate::is_post_quantum_key) tells
-    /// such strings apart.
+    /// A valid post-quantum key string, in the format of Go nkeys v0.5, given to a build of the
+    /// crate without the feature it needs: `pq` for an ML-DSA key, `xkeys-pq` for an X-Wing curve
+    /// key. [`is_post_quantum_key`](crate::is_post_quantum_key) tells such strings apart.
     PostQuantumNotEnabled,
     /// The algorithm is not known, or is not one a key of this role may have, or not one the
     /// operation supports: ML-DSA with the curve role, X25519 or X-Wing with a signing role.

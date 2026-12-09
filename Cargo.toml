@@ -21,6 +21,7 @@ include = [
     "/tests/data/nkeys-vectors.json",
     "/tests/data/go-vectors.json",
     "/tests/data/go-pq-vectors.json",
+    "/tests/data/hpke-xwing-vector.json",
     "/tests/data/ed25519/wycheproof-ed25519_test.json",
     "/Cargo.toml",
     "/LICENSE",
@@ -30,7 +31,8 @@ include = [
 
 [dependencies]
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
-# Used directly only for the canonical-S check in `verify`. ed25519-dalek 3.0.0 asks for
+# Used directly for the canonical-S check in `verify` and, under `xkeys-pq`, the all-zero X25519
+# check of an xkv2 seal (`MontgomeryPoint`). ed25519-dalek 3.0.0 asks for
 # curve25519-dalek ^5.0.0, which admits 5.0.0, affected by RUSTSEC-2026-0620; this floor keeps it
 # out of every dependent's resolution.
 curve25519-dalek = { version = "5.1.0", default-features = false }
@@ -64,6 +66,28 @@ libcrux-ml-dsa = { version = "0.0.12", default-features = false, features = ["ml
 # through ed25519-dalek.
 sha2 = { version = "0.11.0", default-features = false, optional = true }
 
+# X-Wing (MLKEM768-X25519) for the xkv2 sealed format, under `xkeys-pq`: RustCrypto's x-wing,
+# the KEM Go's crypto/hpke calls MLKEM768X25519. `hazmat` makes public the encapsulation from
+# caller-supplied randomness, which `seal` feeds from getrandom and `seal_with_randomness` from
+# the caller; `zeroize` wipes the decapsulation key. Default features off: no rand_core RNG.
+# It brings ml-kem and, through it and digest, ctutils: every ctutils release past
+# RUSTSEC-2026-0385, and ml-kem 0.3.4 and later, need Rust 1.87, so `xkeys-pq` does too (the
+# floors below hold dependents to them).
+x-wing = { version = "0.1.1", default-features = false, features = ["hazmat", "zeroize"], optional = true }
+# The HPKE key schedule of xkv2 (RFC 9180, HKDF-SHA256) and the X-Wing seed expansion, under
+# `xkeys-pq`.
+hkdf = { version = "0.13.0", default-features = false, optional = true }
+# Floors, under `xkeys-pq`, for two crates x-wing brings in; neither is used directly. ctutils
+# 0.4.4 is the first release past RUSTSEC-2026-0385 (non-constant-time masks), and ml-kem 0.3.4
+# the first to harden its reductions with it. A library's lock file reaches no dependent, so
+# without these floors a dependent on Rust 1.85 or 1.86 would resolve the affected ctutils 0.4.2
+# and ml-kem 0.3.3; with them it gets Cargo's rust-version error, since both need Rust 1.87.
+ctutils = { version = "0.4.4", default-features = false, optional = true }
+ml-kem = { version = "0.3.4", default-features = false, optional = true }
+# The HPKE AEAD of xkv2, AES-256-GCM, under `xkeys-pq`. Default features off: they pull getrandom
+# through aead; nonces come from the HPKE key schedule.
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"], optional = true }
+
 # Key generation exists only where the operating system offers randomness: everywhere but
 # wasm32-unknown-unknown. A target-gated dependency, not a Cargo feature, so no dependent can
 # turn it on where getrandom cannot build without a JavaScript backend.
@@ -94,6 +118,21 @@ fips = ["dep:aws-lc-rs", "aws-lc-rs/fips"]
 # key pairs of every signing role, their seed, public-key and ID strings, and signing with a
 # FIPS 204 context.
 pq = ["dep:libcrux-ml-dsa", "dep:sha2"]
+# Post-quantum curve keys: X-Wing plus ML-DSA-44 `XKey`s and the xkv2 sealed format of Go
+# nkeys. Turns on `xkeys` and `pq`.
+xkeys-pq = [
+    "xkeys",
+    "pq",
+    "dep:x-wing",
+    "dep:hkdf",
+    "dep:aes-gcm",
+    "dep:ctutils",
+    "dep:ml-kem",
+    # SHA-256's state and the block buffer wipe on drop (sha2's `zeroize` turns on digest's and
+    # block-buffer's), so every HKDF's HMAC state does: keyed with the PRK of an X-Wing master seed
+    # or of the HPKE secret, it is as good as the key.
+    "sha2/zeroize",
+]
 
 [[example]]
 name = "interop"
@@ -116,6 +155,6 @@ missing_docs = "warn"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
 
 [package.metadata.docs.rs]
-features = ["xkeys", "pq"]
+features = ["xkeys-pq"]
 rustdoc-args = ["--cfg", "docsrs"]
 

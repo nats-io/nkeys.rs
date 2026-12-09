@@ -49,10 +49,9 @@ or public key rather than reading it as a signing key.
 (`SUPQ2…` seeds, `UPQ2…` public keys, `XPQW…` curve keys). Every build of this crate, with or
 without `pq`, recognises them: `is_post_quantum_key` tells them apart, `parse_key_file` finds them,
 and `parse_decorated_jwt` never hands one out as a JWT. A build without `pq` refuses a valid ML-DSA
-key in `KeyPair::from_seed` and `KeyPair::from_public_key` with `ErrorKind::PostQuantumNotEnabled`,
-whose message names the feature, rather than as a malformed key; `XKey::from_seed` and
-`XKey::from_public_key` refuse an X-Wing curve key the same way, since this version has no X-Wing
-keys.
+key in `KeyPair::from_seed` and `KeyPair::from_public_key` (and one without `xkeys-pq` an X-Wing
+key in `XKey::from_seed` and `XKey::from_public_key`) with `ErrorKind::PostQuantumNotEnabled`,
+whose message names the feature, rather than as a malformed key.
 
 ## Strict parsing
 
@@ -186,8 +185,9 @@ and signatures cross the API as strings, slices and `Vec<u8>`, so other algorith
 a minor release. Three exceptions are kept from the `nkeys` crate, all for 32-byte keys:
 `KeyPair::new_from_raw` takes a `[u8; 32]` seed, and the module-level `from_public_key` and
 `decode_seed` return `(u8, [u8; 32])` (and refuse post-quantum strings). Other sizes get functions
-of their own. `XKey` is a concrete X25519 type, like those of the `ed25519` module, and takes and
-gives 32-byte keys and 24-byte nonces.
+of their own. `XKey` is the curve key type: an X25519 key, whose `new_from_raw` and
+`seal_with_nonce` take 32-byte keys and 24-byte nonces, and with `xkeys-pq` also an X-Wing key,
+whose strings run to 4,053 characters (one type for both, as Go has one curve key type).
 
 ## Post-quantum keys, under the `pq` feature
 
@@ -255,9 +255,10 @@ the crate passes every key, ID, signature and context vector of Go's
 turns on `pq` (a NATS client with post-quantum support will), these accept post-quantum strings
 for all code in the build, as their Go counterparts in Go nkeys v0.5 do: `KeyPair::from_seed`,
 `KeyPair::from_public_key`, `check_public_key`, `is_valid_public_key`, the
-`is_valid_public_*_key` functions (`is_valid_public_curve_key` then accepts X-Wing curve keys),
-`parse_decorated_nkey` and `parse_decorated_user_nkey`. `public_key()` and `seed()` then return up
-to 4,156 characters. Code
+`is_valid_public_*_key` functions (`is_valid_public_curve_key` then accepts X-Wing curve keys,
+even without `xkeys-pq`), `parse_decorated_nkey` and `parse_decorated_user_nkey`. In the same way
+`xkeys-pq` makes `XKey::from_seed` and `XKey::from_public_key` accept X-Wing keys for every
+`xkeys` user in the build. `public_key()` and `seed()` then return up to 4,156 characters. Code
 that needs a classical key should check for one, with `matches!(kp, KeyPair::Ed25519(_))` (which
 compiles in every build, since `KeyPair` is `#[non_exhaustive]`) or the string's length, rather
 than rely on these to refuse others, and should not size storage for 56 or 58 characters.
@@ -352,6 +353,58 @@ ignore = [
 The ignore matches the advisory, not the version, so it would also hide curve25519-dalek 5.0.0;
 nats-nkeys' own 5.1.0 floor keeps 5.0.0 out of the tree.
 
+## Post-quantum curve keys: X-Wing and xkv2, under the `xkeys-pq` feature
+
+```toml
+nats-nkeys = { version = "0.1", features = ["xkeys-pq"] }
+```
+
+`xkeys-pq` turns on `xkeys` and `pq`, and lets an `XKey` hold an X-Wing curve key, Go nkeys
+v0.5's `xwing-ml-dsa-44`: one 32-byte master seed (`SXPQW…`, 61 characters), expanded with
+HKDF-SHA256 into an X-Wing (MLKEM768-X25519) key and an ML-DSA-44 key, whose public keys together
+are the curve public key (`XPQW…`, 4,053 characters; its ID is `XPQW…`, 60). Such a key seals and
+opens in Go's xkv2 format: HPKE base mode (RFC 9180) with X-Wing, HKDF-SHA256 and AES-256-GCM,
+with the sender's ML-DSA-44 signature inside, so the recipient knows who sealed it (and, unlike
+xkv1, can prove it). A sealed message is `xkv2`, the 1,120-byte encapsulation, then the AEAD
+ciphertext: 3,560 bytes more than the plaintext. The crate opens Go's xkv2 test vector.
+
+```rust
+#[cfg(feature = "xkeys-pq")]
+{
+    use nats_nkeys::{Algorithm, XKey};
+
+    let server = XKey::new_with_algorithm(Algorithm::XWingMlDsa44).unwrap();
+    let client = XKey::new_with_algorithm(Algorithm::XWingMlDsa44).unwrap();
+    let to_server = XKey::from_public_key(&server.public_key()).unwrap();
+    let from_client = XKey::from_public_key(&client.public_key()).unwrap();
+    let sealed = client.seal(b"secret", &to_server).unwrap();
+    assert_eq!(&sealed[..4], b"xkv2");
+    assert_eq!(server.open(&sealed, &from_client).unwrap(), b"secret");
+}
+```
+
+- The key's algorithm picks the format: an X25519 key seals xkv1 to X25519 keys, an X-Wing key
+  xkv2 to X-Wing keys, and mixing them is refused with `IncorrectKeyType`. `XKey::new` still
+  generates X25519, where Go nkeys v0.5 generates X-Wing; `new_with_algorithm` and
+  `from_raw_seed` take the algorithm, and `algorithm()` and `id()` report it.
+- As in Go, `seal` refuses a recipient whose X25519 part gives an all-zero X25519 shared secret
+  (`InvalidPeerKey`), and `open` refuses an encapsulation whose X25519 part does, which the
+  X-Wing draft does not ask for. `XKey::from_public_key` checks the ML-KEM-768 part as Go does
+  and takes any X25519 part.
+- `open` fails with `InvalidPayload` when the message does not open and with `VerifyError` when
+  it opens but the sender's signature does not verify; Go returns one error for both.
+- `seal` draws the X-Wing randomness and the signature's randomness from the operating system.
+  `seal_with_randomness` takes the 64 bytes of X-Wing randomness and signs with ML-DSA's
+  deterministic variant, for known-answer tests and wasm32-unknown-unknown; reusing its
+  randomness for two messages to the same recipient reveals both. Go's `SealWithRand` refuses
+  caller randomness for xkv2.
+- The HPKE key schedule is written here from RFC 9180 over hkdf and aes-gcm. (The `hpke` crate
+  needs Rust 1.87, above the crate's 1.85; `xkeys-pq` now needs 1.87 too, so moving to it is an
+  option.) A unit test runs the crate's own key schedule, export and base nonce on RFC 9180's test
+  vector A.1.1 (whose suite differs from xkv2's only in the suite identifier and the AES key
+  length, both parameters of that code), with an AES-128-GCM seal at sequence 0 built in the test;
+  the crate's AES-256-GCM call is checked by opening Go's xkv2 vector.
+
 ## Signing with AWS-LC: the `aws-lc` and `fips` features
 
 ```toml
@@ -365,8 +418,9 @@ through aws-lc-fips-sys). With both on, the FIPS build signs, though aws-lc-sys 
 Cargo unifies features across a build, so if any crate in the tree turns either on, every user of
 nats-nkeys in that build signs with AWS-LC. On wasm32 the two features change nothing: aws-lc-rs
 is not built there, and ed25519-dalek signs. No aws-lc-rs type appears in the API, and `XKey`
-stays on crypto_box, since AWS-LC has no NaCl box. ML-DSA (`pq`) is not covered by these features
-either: it always uses libcrux, outside AWS-LC and its FIPS code line.
+stays on crypto_box, since AWS-LC has no NaCl box. ML-DSA and xkv2 (`pq`, `xkeys-pq`) are not
+covered by these features either: they always use libcrux, x-wing, hkdf and aes-gcm, outside
+AWS-LC and its FIPS code line.
 
 **The same bytes and verdicts as Go.** Key parsing and the check of a signature's `S` are made by
 the crate, in front of either library, so both backends refuse the same keys and signatures. The
@@ -490,10 +544,13 @@ secrets:
   straight into a heap buffer that the key pair, or the clone, wipes on drop.
   `tests/mldsa_wipe.rs` checks both with an allocator that inspects every freed block.
 
-An `XKey` owns one copy of its seed, in a buffer wiped when it, or any clone of it, is dropped.
-`seed()`, and `XKey::private_key()`, return a `SecretString`, wiped on drop and redacted by `Debug`.
-Seeds are decoded and encoded in buffers that are wiped. `decode_seed` returns the raw seed by
-value, unwiped, for compatibility; prefer `KeyPair::from_seed` or `XKey::from_seed`.
+An `XKey` owns one copy of its seed, in a buffer wiped when it, or any clone of it, is dropped. An
+X-Wing `XKey` (`xkeys-pq`) owns its master seed, wiped the same way; the X-Wing seed derived from
+it, inside x-wing's decapsulation key, which x-wing wipes on drop (its `zeroize` feature, which the
+crate turns on); and an ML-DSA-44 key pair, as above. `seed()`, and `XKey::private_key()`, return a
+`SecretString`, wiped on drop and redacted by `Debug`. Seeds are decoded and encoded in buffers that
+are wiped. `decode_seed` returns the raw seed by value, unwiped, for compatibility; prefer
+`KeyPair::from_seed` or `XKey::from_seed`.
 
 Wiping on drop shortens how long a secret stays in memory; it does not guarantee that no copy
 remains. These copies are not wiped:
@@ -521,6 +578,23 @@ remains. These copies are not wiped:
 - **Each ML-DSA signature.** libcrux's intermediate values, the secret vectors and the mask among
   them, stay on its stack. The 32 bytes of hedging randomness are copied out of their wiped
   buffer into the call; they are of little use without the key, but they are a copy.
+- **X-Wing keys** (`xkeys-pq`). The crate wipes what it holds: the master seed, the two HKDF outputs
+  (the X-Wing seed and the ML-DSA-44 seed), the PRK bytes and the HMAC and SHA-256 state of every
+  HKDF it runs (the seed expansion and the HPKE key schedule: `xkeys-pq` turns on sha2's `zeroize`
+  feature, which digest and block-buffer follow), the shared secret (copied out of x-wing's return
+  value, which is then wiped in place), the HPKE key, base nonce, exporter secret and auth export,
+  its copies of the encapsulation randomness and of the ephemeral X25519 secret, and the buffers the
+  AEAD seals and opens in. Not wiped: the X-Wing seed and the ML-DSA-44 seed, each passed by value
+  once when the key is derived (into x-wing and into libcrux's key generation); the ephemeral X25519
+  secret, passed by value into the all-zero check's multiplication; the encapsulation randomness,
+  moved into x-wing's call; HKDF-Expand's intermediate output blocks, on hkdf's stack; the padded
+  key block hmac 0.13 builds on its stack whenever an HMAC is keyed, left there XORed with the outer
+  pad constant 0x5c, so as good as the key, for every HMAC key: the X-Wing shared secret (the salt
+  of the HPKE `secret` extraction), the HPKE `secret` and exporter secret, and the master seed's
+  PRK, as well as hmac's inner-hash output while it finishes each HMAC; and each `open`'s expansion
+  of the X-Wing seed into ML-KEM-768 and X25519 keys, and x-wing's and ml-kem's intermediate values
+  in `seal` and `open` (x-wing's `zeroize` feature, which the crate turns on, asks ml-kem and
+  x25519-dalek to wipe their keys; not checked here).
 
 The base32 and CRC code is not constant-time, as in Go nkeys.
 
@@ -529,7 +603,8 @@ The base32 and CRC code is not constant-time, as in Go nkeys.
 Key generation (`KeyPair::new`, `new_user` and the like, and `XKey::new`) and `XKey::seal` use the
 operating system's random number generator through `getrandom`, on every target but
 wasm32-unknown-unknown, which has none; so do ML-DSA's hedged `sign` and `sign_with_context`
-(`pq`), which fail with `SignatureError` there (use `mldsa::KeyPair::sign_with_randomness`). There, build key pairs with `KeyPair::new_from_raw` or
+(`pq`), which fail with `SignatureError` there (use `mldsa::KeyPair::sign_with_randomness`, and
+`XKey::seal_with_randomness` for xkv2). There, build key pairs with `KeyPair::new_from_raw` or
 `XKey::new_from_raw` from randomness you supply, and seal with `XKey::seal_with_nonce`. The crate
 builds for wasm32-unknown-unknown and wasm32-wasip2 with each of its features. On
 wasm32-unknown-unknown, `read_key_file` is left out too; `parse_key_file` and the credentials
@@ -540,16 +615,23 @@ parsers, which take the contents, are there.
 | `xkeys` | off | `XKey`: curve keys and the xkv1 box, through crypto_box 0.9.1 |
 | `aws-lc` | off | Ed25519 signing and verifying through aws-lc-rs on AWS-LC's default build, in place of ed25519-dalek; nothing on wasm32 |
 | `pq` | off | ML-DSA-44, ML-DSA-65 and ML-DSA-87 key pairs, post-quantum key strings and IDs, signing contexts, through libcrux-ml-dsa |
+| `xkeys-pq` | off | turns on `xkeys` and `pq`: X-Wing curve keys and the xkv2 sealed format |
 | `fips` | off | the same through AWS-LC's FIPS code line, aws-lc-fips-sys (not a validated module; needs CMake, Perl and Go, on Windows also Ninja and libclang, and on Windows x86_64 also NASM); nothing on wasm32 |
 
-The minimum supported Rust version is 1.85.
+The minimum supported Rust version is 1.85, and 1.87 with `xkeys-pq`: x-wing reaches ctutils
+through ml-kem and digest, and every ctutils release past RUSTSEC-2026-0385 (non-constant-time
+masks) needs 1.87, as does ml-kem 0.3.4 and later, which harden its reductions with them. With
+`xkeys-pq` the crate asks for ctutils 0.4.4 and ml-kem 0.3.4 at least, so every dependent's
+resolution gets them: a dependent on Rust 1.85 or 1.86 gets Cargo's rust-version error rather than
+the affected ctutils 0.4.2. (A library's lock file reaches no dependent; this crate's own lock
+pins ctutils 0.4.9 and ml-kem 0.3.6 for its CI.)
 
 ## Dependencies
 
 | Crate | Why |
 |---|---|
 | ed25519-dalek 3 | Ed25519 signing and verifying, with its `fast` and `zeroize` features |
-| curve25519-dalek, at least 5.1.0 | the canonical-S check in `verify`; the floor keeps 5.0.0, affected by RUSTSEC-2026-0620, out of the resolution |
+| curve25519-dalek, at least 5.1.0 | the canonical-S check in `verify`, and with `xkeys-pq` the all-zero X25519 check of an xkv2 seal (`MontgomeryPoint`); the floor keeps 5.0.0, affected by RUSTSEC-2026-0620, out of the resolution |
 | zeroize | wiping secrets |
 | getrandom 0.4 | key generation and seal nonces, on targets with an OS random number generator |
 | aws-lc-rs 1.19, with `aws-lc` or `fips`, not on wasm32 | Ed25519 signing and verifying through AWS-LC, default features off; `prebuilt-nasm` on Windows |
@@ -557,7 +639,10 @@ The minimum supported Rust version is 1.85.
 | curve25519-dalek, at least 4.1.3, with `xkeys` | the 4.x line crypto_box uses: its floor, `precomputed-tables` (see RUSTSEC-2026-0620 above), `legacy_compatibility` for the crypto_box workaround above, and `zeroize`, which crypto_box 0.9.1 already turns on, named so the wiping of the scalar and of the low-order check's shared secret does not depend on that |
 | subtle 2.6, with `xkeys` | the constant-time comparison of the all-zero X25519 check in `seal` and `open` |
 | libcrux-ml-dsa 0.0.12, with `pq` | ML-DSA-44, ML-DSA-65 and ML-DSA-87, with FIPS 204 contexts and key generation from the 32-byte seed; parts formally verified, as its README says (see above); default features off |
-| sha2 0.11, with `pq` | SHA-256, SHA-384 and SHA-512 of the post-quantum IDs; already in the tree through ed25519-dalek |
+| sha2 0.11, with `pq` | SHA-256, SHA-384 and SHA-512 of the post-quantum IDs; already in the tree through ed25519-dalek. With `xkeys-pq`, its `zeroize` feature, which makes SHA-256's state, and so the HMAC state of every HKDF, wipe on drop |
+| x-wing 0.1.1, with `xkeys-pq` | X-Wing (MLKEM768-X25519), the KEM of xkv2, with `hazmat` (encapsulation from given randomness) and `zeroize` |
+| hkdf 0.13 and aes-gcm 0.11, with `xkeys-pq` | the HPKE key schedule (RFC 9180) and AEAD of xkv2 |
+| ctutils ≥ 0.4.4 and ml-kem ≥ 0.3.4, with `xkeys-pq` | not used directly: floors that keep every dependent's resolution past RUSTSEC-2026-0385 and on ml-kem's hardened releases (both need Rust 1.87) |
 
 ## Testing
 
@@ -565,6 +650,7 @@ The minimum supported Rust version is 1.85.
 cargo test
 cargo test --features xkeys
 cargo test --features pq
+cargo test --features xkeys-pq
 cargo test --features xkeys,aws-lc   # also fips, which needs CMake, Perl and Go
 cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summary
 ```
@@ -589,10 +675,13 @@ cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summa
   parse on which the two disagree in a known class.
 - **Ed25519 edge vectors** from ed25519-speccheck and Wycheproof, with Go's verdicts: the crate
   gives Go nkeys' verdict on every case.
-- **Go nkeys' post-quantum vectors** (`tests/pq_vectors.rs` under `pq`), from nats-io/nkeys#101:
-  every signing key string, ID and private key, the deterministic signatures with and without a
-  NATS context, and the invalid inputs. `tests/pq_api.rs` covers the post-quantum API's refusals
-  and round trips, and `tests/mldsa_wipe.rs` the wiping of ML-DSA secrets.
+- **Go nkeys' post-quantum vectors** (`tests/pq_vectors.rs` under `pq`, `tests/xkv2.rs` under
+  `xkeys-pq`), from nats-io/nkeys#101: every key string, ID and private key, the deterministic
+  signatures with and without a NATS context, the invalid inputs, the curve keys, and the xkv2 and
+  xkv1 decryptions. `tests/pq_api.rs` covers the post-quantum API's refusals and round trips,
+  `tests/mldsa_wipe.rs` the wiping of ML-DSA secrets, and unit tests run the crate's HPKE key
+  schedule, export and base nonce on RFC 9180's vector A.1.1 (with an AES-128-GCM seal at sequence
+  0) and on an X-Wing vector from Go's `crypto/hpke` test data, which also checks x-wing.
 - **Post-quantum strings in every build** (`tests/post_quantum_strings.rs`, which runs with and
   without the features): recognised by `is_post_quantum_key`, found in key files, and refused with
   `PostQuantumNotEnabled` (or `IncorrectKeyType` for the wrong kind of key) where the build lacks

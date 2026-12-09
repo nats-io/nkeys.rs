@@ -14,7 +14,7 @@
 //! Post-quantum key strings, in the format of Go nkeys v0.5, in every build: recognised by
 //! `is_post_quantum_key`, found by the key-file parser, and refused by the constructors that
 //! cannot take them with an error that names the reason (the missing feature, or the wrong kind
-//! of key), not as malformed input. With `pq`, ML-DSA strings load; X-Wing strings never do.
+//! of key), not as malformed input. With the features that take them, they load.
 //!
 //! The strings are built here by a small encoder of the format's own (base32, CRC-16/XMODEM and
 //! the `<Role>PQ<Param>` headers), checked against one of Go's vector seeds.
@@ -236,16 +236,20 @@ fn key_files_and_credentials_hold_post_quantum_keys() {
 
 #[cfg(feature = "xkeys")]
 #[test]
-fn curve_keys_refuse_x_wing_strings_by_name() {
+fn curve_keys_take_or_refuse_x_wing_strings_by_name() {
     use nats_nkeys::XKey;
     let s = strings();
-    let e = XKey::from_seed(&s.xwing_seed).unwrap_err();
-    assert_eq!(e.kind(), ErrorKind::PostQuantumNotEnabled);
-    assert!(e.to_string().contains("no X-Wing keys"), "{e}");
-    assert_eq!(
-        XKey::from_public_key(&s.xwing_public).unwrap_err().kind(),
-        ErrorKind::PostQuantumNotEnabled
-    );
+    let seed = XKey::from_seed(&s.xwing_seed);
+    let public = XKey::from_public_key(&s.xwing_public);
+    if cfg!(feature = "xkeys-pq") {
+        assert_eq!(&*seed.unwrap().seed().unwrap(), s.xwing_seed);
+        assert_eq!(public.unwrap().public_key(), s.xwing_public);
+    } else {
+        let e = seed.unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::PostQuantumNotEnabled);
+        assert!(e.to_string().contains("`xkeys-pq` feature"), "{e}");
+        assert_eq!(public.unwrap_err().kind(), ErrorKind::PostQuantumNotEnabled);
+    }
     let e = XKey::from_seed(&s.mldsa_seed).unwrap_err();
     assert_eq!(e.kind(), ErrorKind::IncorrectKeyType, "a signing seed: {e}");
     for (source, what) in [

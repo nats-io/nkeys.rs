@@ -14,7 +14,7 @@
 //! The crate against Go nkeys' post-quantum test vectors, `tests/data/go-pq-vectors.json`
 //! (`testvectors/nkeys_pq_vectors.json` of nats-io/nkeys#101): key strings of every algorithm,
 //! IDs, private keys, deterministic signatures with and without a context, and the invalid
-//! inputs.
+//! inputs. `tests/xkv2.rs` runs the file's two-party xkv2 and xkv1 decryptions.
 
 #![cfg(feature = "pq")]
 

@@ -375,6 +375,26 @@ impl KeyPair {
         }
     }
 
+    /// The ML-DSA-44 key pair of an X-Wing curve key, which signs as the sender of xkv2. It
+    /// carries the curve role, which no public constructor allows, and never leaves the crate.
+    #[cfg(feature = "xkeys-pq")]
+    pub(crate) fn xkv2_signer(seed: &[u8; 32]) -> KeyPair {
+        Self::from_checked_seed(KeyPairType::Curve, Level::L44, Zeroizing::new(*seed))
+    }
+
+    /// The public-only ML-DSA-44 key of an X-Wing curve public key, which verifies an xkv2
+    /// sender's signature. `public` is 1,312 bytes, as the codec has checked.
+    #[cfg(feature = "xkeys-pq")]
+    pub(crate) fn xkv2_verifier(public: &[u8]) -> KeyPair {
+        debug_assert_eq!(public.len(), pqcodec::MLDSA44_PUBLIC_KEY_LEN);
+        KeyPair {
+            kp_type: KeyPairType::Curve,
+            level: Level::L44,
+            public: Box::from(public),
+            secret: None,
+        }
+    }
+
     fn signing_secret(&self) -> Result<&Secret> {
         self.secret.as_ref().ok_or_else(|| {
             err!(

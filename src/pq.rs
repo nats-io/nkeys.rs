@@ -220,7 +220,7 @@ pub(crate) fn fill_random(buf: &mut [u8]) -> Result<()> {
         Err(err!(
             SignatureError,
             "wasm32-unknown-unknown has no random number generator; supply the randomness \
-             (mldsa::KeyPair::sign_with_randomness)"
+             (mldsa::KeyPair::sign_with_randomness, XKey::seal_with_randomness)"
         ))
     }
 }

@@ -84,8 +84,10 @@
 //! other algorithms can be added in a minor release. Three exceptions are kept from the `nkeys`
 //! crate, all for the 32-byte keys of today: [`KeyPair::new_from_raw`] takes a `[u8; 32]` seed, and
 //! the module-level [`from_public_key`] and [`decode_seed`] return `(u8, [u8; 32])`. A key type
-//! with other sizes gets functions of its own. `XKey`, under `xkeys`, is a concrete X25519 type,
-//! like those of the [`ed25519`] module, and takes and gives 32-byte keys and 24-byte nonces.
+//! with other sizes gets functions of its own. `XKey`, under `xkeys`, is the curve key type: an
+//! X25519 key, whose `new_from_raw` and `seal_with_nonce` take 32-byte keys and 24-byte nonces, and
+//! with `xkeys-pq` also an X-Wing key (one type for both, as Go has one curve key type), whose
+//! strings run to 4,053 characters.
 //!
 //! ## Curve keys
 //!
@@ -105,15 +107,15 @@
 //! a FIPS 204 context of up to 255 bytes, such as `CONTEXT_CLIENT_AUTH_NONCE_V1`; Ed25519
 //! refuses a non-empty one. `decode_key` decodes any key string, and `id_from_public_key`,
 //! `match_public_key_to_id` and `check_id` work with IDs. `mldsa::KeyPair` is the concrete
-//! ML-DSA type.
+//! ML-DSA type. With `xkeys-pq`, `XKey` also holds X-Wing curve keys and seals in the xkv2 format.
 //!
 //! In every build, with or without these features, the crate recognises post-quantum key
 //! strings: [`is_post_quantum_key`] tells them apart, [`parse_key_file`] finds them, and
 //! [`parse_decorated_jwt`] never hands one out as a JWT. A build without `pq` refuses a valid
-//! ML-DSA key in [`KeyPair::from_seed`] and [`KeyPair::from_public_key`] with
+//! ML-DSA key in [`KeyPair::from_seed`] and [`KeyPair::from_public_key`] (and one without
+//! `xkeys-pq` an X-Wing key in `XKey::from_seed` and `XKey::from_public_key`) with
 //! [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), naming the feature, rather
-//! than as a malformed key. This version has no X-Wing curve keys: `XKey::from_seed` and
-//! `XKey::from_public_key` refuse them the same way in every build.
+//! than as a malformed key.
 //!
 //! ```
 //! # #[cfg(feature = "pq")]
@@ -142,7 +144,9 @@
 //! strings for all code in the build, as their Go counterparts in Go nkeys v0.5 do:
 //! `KeyPair::from_seed` and `KeyPair::from_public_key`; `check_public_key`,
 //! `is_valid_public_key` and the `is_valid_public_*_key` functions (`is_valid_public_curve_key`
-//! then accepts X-Wing curve keys); `parse_decorated_nkey` and `parse_decorated_user_nkey`.
+//! then accepts X-Wing curve keys, even without `xkeys-pq`); `parse_decorated_nkey` and
+//! `parse_decorated_user_nkey`. In the same way, `xkeys-pq` makes `XKey::from_seed` and
+//! `XKey::from_public_key` accept X-Wing keys for every `xkeys` user in the build.
 //! `public_key()` and `seed()` then return 61 to 4,156 characters for a post-quantum key. Code
 //! that needs a classical key should check for one, with `matches!(kp, KeyPair::Ed25519(_))`
 //! (which compiles in every build, since `KeyPair` is `#[non_exhaustive]`) or the string's
@@ -188,6 +192,8 @@ mod secret;
 mod vectors;
 #[cfg(feature = "xkeys")]
 mod xkeys;
+#[cfg(feature = "xkeys-pq")]
+mod xkv2;
 
 use core::fmt;
 use core::str::FromStr;
@@ -598,11 +604,11 @@ pub(crate) enum PqTaker {
     /// A signing key pair's public key: `KeyPair::from_public_key` without `pq`.
     #[cfg_attr(feature = "pq", allow(dead_code))]
     SigningPublicKey,
-    /// A curve key's seed: `XKey::from_seed`.
-    #[cfg_attr(not(feature = "xkeys"), allow(dead_code))]
+    /// A curve key's seed: `XKey::from_seed` without `xkeys-pq`.
+    #[cfg_attr(any(not(feature = "xkeys"), feature = "xkeys-pq"), allow(dead_code))]
     CurveSeed,
-    /// A curve key's public key: `XKey::from_public_key`.
-    #[cfg_attr(not(feature = "xkeys"), allow(dead_code))]
+    /// A curve key's public key: `XKey::from_public_key` without `xkeys-pq`.
+    #[cfg_attr(any(not(feature = "xkeys"), feature = "xkeys-pq"), allow(dead_code))]
     CurvePublicKey,
     /// A 32-byte classical key or seed: the module-level `from_public_key` and `decode_seed`.
     Raw32,
@@ -649,8 +655,8 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
     Some(if signing && curve {
         err!(
             IncorrectKeyType,
-            "an X-Wing curve {}: curve keys are XKeys, and this version of nats-nkeys has no \
-             X-Wing keys",
+            "an X-Wing curve {}: curve keys are XKeys, and X-Wing keys need the `xkeys-pq` \
+             feature",
             kind
         )
     } else if curve_taker && !curve {
@@ -673,7 +679,7 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
     } else if curve_taker {
         err!(
             PostQuantumNotEnabled,
-            "an X-Wing curve {}; this version of nats-nkeys has no X-Wing keys",
+            "an X-Wing curve {}; this build of nats-nkeys has no `xkeys-pq` feature",
             kind
         )
     } else if signing || !cfg!(feature = "pq") {
@@ -797,8 +803,8 @@ pub fn is_valid_public_operator_key(source: &str) -> bool {
 /// 32 key bytes. Go nkeys' `IsValidPublicCurveKey`, without its leniency on the length.
 ///
 /// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
-/// also accepts an X-Wing curve public key (`XPQW…`, 4,053 characters), which `XKey` cannot
-/// take (see the crate documentation, "What `pq` widens").
+/// also accepts an X-Wing curve public key (`XPQW…`, 4,053 characters), even without `xkeys-pq`
+/// (see the crate documentation, "What `pq` widens").
 pub fn is_valid_public_curve_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::Curve).is_ok()
 }

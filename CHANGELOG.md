@@ -15,7 +15,7 @@ All notable changes to nats-nkeys are recorded here.
   naming the feature (the new `ErrorKind::InvalidAlgorithm` for a header whose role and algorithm
   do not go together), rather than as a malformed key: `KeyPair::from_seed` and
   `KeyPair::from_public_key` an ML-DSA key without `pq`, `XKey::from_seed` and
-  `XKey::from_public_key` an X-Wing key. The module-level `from_public_key`
+  `XKey::from_public_key` an X-Wing key without `xkeys-pq`. The module-level `from_public_key`
   and `decode_seed`, which give 32-byte keys only, refuse every post-quantum string. The new
   `is_post_quantum_key` tells such strings apart in every build.
 - The `pq` feature: ML-DSA-44, ML-DSA-65 and ML-DSA-87 key pairs (`KeyPair::MlDsa`,
@@ -30,3 +30,8 @@ All notable changes to nats-nkeys are recorded here.
   `KeyIdMismatch`; `InvalidAlgorithm` also covers a role and algorithm that do not go together in
   `new_with_algorithm` and `from_raw_seed`. `KeyPair::new` and the `new_user` family still make
   Ed25519 keys.
+- The `xkeys-pq` feature, which turns on `xkeys` and `pq`: X-Wing curve keys in `XKey`
+  (`SXPQW…`, `XPQW…`) and Go nkeys v0.5's xkv2 sealed format, with `XKey::new_with_algorithm`,
+  `XKey::from_raw_seed`, `XKey::algorithm`, `XKey::id` and `XKey::seal_with_randomness`.
+  `XKey::new` still makes X25519 keys. It needs Rust 1.87 (the rest of the crate stays at 1.85),
+  and asks for ctutils 0.4.4 and ml-kem 0.3.4 at least.

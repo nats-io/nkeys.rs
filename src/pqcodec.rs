@@ -599,6 +599,17 @@ fn encode_id(
     Ok(ascii(&frame(&header[..n], digest)))
 }
 
+/// Encodes a private key. The output holds the key; it is wiped when dropped.
+#[cfg_attr(not(feature = "xkeys-pq"), allow(dead_code))]
+pub(crate) fn encode_private_key(
+    alg: Algorithm,
+    payload: &[u8],
+) -> core::result::Result<Zeroizing<Vec<u8>>, PqError> {
+    check(KeyKind::PrivateKey, None, alg, payload)?;
+    let (header, n) = key_header(codec::PREFIX_BYTE_PRIVATE, alg, false);
+    Ok(frame(&header[..n], payload))
+}
+
 /// The digest of a post-quantum ID: the hash of the public-key header (ID bit clear) and the raw
 /// public key, with SHA-256 for ML-DSA-44 and X-Wing, SHA-384 for ML-DSA-65 and SHA-512 for
 /// ML-DSA-87. `None` for a classical algorithm.

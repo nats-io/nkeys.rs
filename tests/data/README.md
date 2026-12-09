@@ -3,6 +3,7 @@
 - [The nkeys spec's conformance vectors](#the-nkeys-specs-conformance-vectors): `nkeys-vectors.json`
 - [Go nkeys' vectors](#go-nkeys-vectors): `go-vectors.json`
 - [Go nkeys' post-quantum vectors](#go-nkeys-post-quantum-vectors): `go-pq-vectors.json`
+- [An X-Wing HPKE vector](#an-x-wing-hpke-vector): `hpke-xwing-vector.json`
 - [Ed25519 edge vectors](#ed25519-edge-vectors): `ed25519/`
 
 ## The nkeys spec's conformance vectors
@@ -178,16 +179,31 @@ release tag replaces the pull-request commit below when one has the file.
 | sha256 | `036ec1521bc3b72c5ccbc83d9b5ffdf630e3d254951d5e4f9d137d81b5ffaf2f` |
 | Licence | Apache License, Version 2.0, Copyright The NATS Authors |
 
-It holds ten key vectors (Ed25519, ML-DSA-44 of every signing role, ML-DSA-65, ML-DSA-87, X25519 and
-X-Wing with ML-DSA-44), each with its raw seed, seed, raw public key, public key, ID and private
-key, and for the signing keys a deterministic signature of one message with the empty context; four
-deterministic ML-DSA signatures under the four NATS contexts (`context_vectors`); a two-party xkv2
-and a two-party xkv1 decryption (`xkey_vectors`); and eleven invalid inputs. `tests/pq_vectors.rs`
-runs the signing keys, signatures, contexts and invalid inputs under the `pq` feature, and checks
-that `KeyPair` refuses the curve keys; the crate has no X-Wing keys, so the xkv2 and xkv1
-decryptions are not run. The test `vendored_file_matches_its_provenance_note` fails if the file's
-sha256 is not the one above. The PEM encodings in the file are not tested: the crate has no PEM
-functions.
+It holds ten key vectors (Ed25519, ML-DSA-44 of every signing role, ML-DSA-65, ML-DSA-87,
+X25519 and X-Wing with ML-DSA-44), each with its raw seed, seed, raw public key, public key, ID
+and private key, and for the signing keys a deterministic signature of one message with the empty
+context; four deterministic ML-DSA signatures under the four NATS contexts
+(`context_vectors`); a two-party xkv2 and a two-party xkv1 decryption (`xkey_vectors`); and
+eleven invalid inputs. `tests/pq_vectors.rs` runs the signing keys, signatures, contexts and
+invalid inputs under the `pq` feature, and `tests/xkv2.rs` the curve key pairs and both
+decryptions under `xkeys-pq`; the test `vendored_file_matches_its_provenance_note` fails if the
+file's sha256 is not the one above. The PEM encodings in the file are not tested: the crate has
+no PEM functions.
+
+## An X-Wing HPKE vector
+
+`hpke-xwing-vector.json` is entry 4 of `src/crypto/hpke/testdata/hpke-pq.json` in Go 1.27.0's
+standard library (the vectors of draft-ietf-hpke-pq): base mode, KEM 0x647A (X-Wing,
+MLKEM768-X25519), KDF 0x0001 (HKDF-SHA256), AEAD 0x0003. The entry is copied unchanged, as one
+JSON object; the source file's sha256 is
+`963d5c3130d42d150ab0c70379c37b025effe0fa16efc9a15a9b5600a4981c95`, and the vendored file's
+`8d58386a84810039f784bfe39d3038c64398366376dd0425faf90299bedec30a`. Licence: BSD-3-Clause, Copyright
+The Go Authors.
+
+The unit test `xkv2::tests::x_wing_hpke_matches_go_s_draft_vector` (under `xkeys-pq`) checks
+x-wing's public key, decapsulation and encapsulation against it, and the crate's own HPKE key
+schedule with that suite's identifier: key, base nonce, exporter secret and five exports. xkv2's
+suite differs only in the AEAD identifier (0x0002).
 
 ## Ed25519 edge vectors
 
