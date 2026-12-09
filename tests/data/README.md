@@ -174,7 +174,7 @@ release tag replaces the pull-request commit below when one has the file.
 | | |
 |---|---|
 | File | `go-pq-vectors.json` |
-| Source | `testvectors/nkeys_pq_vectors.json` of nats-io/nkeys at `805a40c6a2931baaf26b7c6cb4abdde4a6340c19` (Go module version `v0.4.19-0.20261208071932-805a40c6a293`) |
+| Source | `testvectors/nkeys_pq_vectors.json` of nats-io/nkeys at `7ebdc7e890a85964d1a2e1858e101e52a7ac93f4` (Go module version `v0.4.19-0.20261209001837-7ebdc7e890a8`; byte-identical to the file at `805a40c6`) |
 | `version` | 0.5.0 |
 | sha256 | `036ec1521bc3b72c5ccbc83d9b5ffdf630e3d254951d5e4f9d137d81b5ffaf2f` |
 | Licence | Apache License, Version 2.0, Copyright The NATS Authors |
