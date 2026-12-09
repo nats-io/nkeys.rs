@@ -28,8 +28,10 @@ fn main() -> Result<(), nats_nkeys::error::Error> {
 
 ## Keys
 
-A public key is 56 characters: a role letter, then the base32 encoding of the 32-byte key and a
-CRC-16. A seed is 58 characters, `S` and the role letter, then the seed and a CRC-16.
+An Ed25519 or X25519 public key is 56 characters: a role letter, then the base32 encoding of the
+32-byte key and a CRC-16. Its seed is 58 characters, `S` and the role letter, then the seed and a
+CRC-16. The post-quantum keys of Go nkeys v0.5 are longer (see
+[Post-quantum keys](#post-quantum-keys-under-the-pq-feature)).
 
 | Letter | Role | Algorithm |
 |---|---|---|
@@ -40,19 +42,17 @@ CRC-16. A seed is 58 characters, `S` and the role letter, then the seed and a CR
 | `C` | cluster | Ed25519 |
 | `X` | curve key, for sealing payloads | X25519 |
 
-A `KeyPair` holds Ed25519 keys only. It refuses a curve seed or public key rather than reading it
-as an Ed25519 key.
+A `KeyPair` holds Ed25519 keys, and with the `pq` feature ML-DSA keys too. It refuses a curve seed
+or public key rather than reading it as a signing key.
 
-**Post-quantum key strings.** Go nkeys v0.5
-([nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101)) generates post-quantum keys by
-default: ML-DSA seeds such as `SUPQ2…` (61 characters), public keys such as `UPQ2…` (2,108 to
-4,156) and X-Wing curve keys such as `XPQW…`. This version of the crate uses no post-quantum key,
-but it recognises their strings: `is_post_quantum_key` tells them apart, `parse_key_file` finds
-them, and `parse_decorated_jwt` never hands out a post-quantum seed as the JWT.
-`KeyPair::from_seed`, `KeyPair::from_public_key`, `XKey::from_seed` and `XKey::from_public_key`
-refuse a valid one with
-`ErrorKind::PostQuantumNotEnabled` (or `IncorrectKeyType` when it is the wrong kind of key for
-them), rather than as a malformed key.
+**Post-quantum strings in every build.** Go nkeys v0.5 generates post-quantum keys by default
+(`SUPQ2…` seeds, `UPQ2…` public keys, `XPQW…` curve keys). Every build of this crate, with or
+without `pq`, recognises them: `is_post_quantum_key` tells them apart, `parse_key_file` finds them,
+and `parse_decorated_jwt` never hands one out as a JWT. A build without `pq` refuses a valid ML-DSA
+key in `KeyPair::from_seed` and `KeyPair::from_public_key` with `ErrorKind::PostQuantumNotEnabled`,
+whose message names the feature, rather than as a malformed key; `XKey::from_seed` and
+`XKey::from_public_key` refuse an X-Wing curve key the same way, since this version has no X-Wing
+keys.
 
 ## Strict parsing
 
@@ -179,15 +179,95 @@ error can be logged.
 
 ## Other key types
 
-The top-level `KeyPair` is a key pair over algorithms, Ed25519 its one algorithm today; the
-concrete Ed25519 type is `nats_nkeys::ed25519::KeyPair`. `KeyPair`, `KeyPairType` and `ErrorKind`
-are `#[non_exhaustive]`. Outside the `ed25519` module, public keys and signatures cross the API as
-strings, slices and `Vec<u8>`, so other algorithms can be added in a minor release. Three
-exceptions are kept from the `nkeys` crate, all for the 32-byte keys of today:
+The top-level `KeyPair` is a key pair over algorithms: Ed25519, and with the `pq` feature ML-DSA.
+The concrete types are `nats_nkeys::ed25519::KeyPair` and `nats_nkeys::mldsa::KeyPair`. `KeyPair`,
+`KeyPairType` and `ErrorKind` are `#[non_exhaustive]`. Outside the concrete modules, public keys
+and signatures cross the API as strings, slices and `Vec<u8>`, so other algorithms can be added in
+a minor release. Three exceptions are kept from the `nkeys` crate, all for 32-byte keys:
 `KeyPair::new_from_raw` takes a `[u8; 32]` seed, and the module-level `from_public_key` and
-`decode_seed` return `(u8, [u8; 32])`. A key type with other sizes gets functions of its own.
-`XKey` is a concrete X25519 type, like those of the `ed25519` module, and takes and gives 32-byte
-keys and 24-byte nonces.
+`decode_seed` return `(u8, [u8; 32])` (and refuse post-quantum strings). Other sizes get functions
+of their own. `XKey` is a concrete X25519 type, like those of the `ed25519` module, and takes and
+gives 32-byte keys and 24-byte nonces.
+
+## Post-quantum keys, under the `pq` feature
+
+```toml
+nats-nkeys = { version = "0.1", features = ["pq"] }
+```
+
+With `pq`, a `KeyPair` also holds ML-DSA-44, ML-DSA-65 and ML-DSA-87 keys (FIPS 204), in the
+formats of Go nkeys v0.5 ([nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101)), byte
+for byte: the same seed string gives the same keys, IDs and deterministic signatures in both, and
+the crate passes every key, ID, signature and context vector of Go's
+`testvectors/nkeys_pq_vectors.json`.
+
+| String | Example | Length |
+|---|---|---|
+| seed | `SUPQ2…` (`S`, role, `PQ`, parameter `2`, `3` or `5`) | 61 |
+| full public key | `UPQ2…` | 2,108 (ML-DSA-44), 3,132 (ML-DSA-65), 4,156 (ML-DSA-87) |
+| ID, the hash of the public key | `UPQ2…` | 60, 85, 111 |
+
+```rust
+#[cfg(feature = "pq")]
+{
+    use nats_nkeys::{Algorithm, CONTEXT_CLIENT_AUTH_NONCE_V1, KeyPair, KeyPairType};
+
+    let user = KeyPair::new_with_algorithm(KeyPairType::User, Algorithm::MlDsa44).unwrap();
+    let seed = user.seed().unwrap(); // SUPQ2…
+    let user = KeyPair::from_seed(&seed).unwrap();
+
+    // The CONNECT nonce of a NATS server, signed as a post-quantum client signs it.
+    let sig = user
+        .sign_with_context(b"nonce", CONTEXT_CLIENT_AUTH_NONCE_V1)
+        .unwrap();
+    let verifier = KeyPair::from_public_key(&user.public_key()).unwrap();
+    verifier
+        .verify_with_context(b"nonce", &sig, CONTEXT_CLIENT_AUTH_NONCE_V1)
+        .unwrap();
+    assert_eq!(nats_nkeys::id_from_public_key(&user.public_key()).unwrap(), user.id());
+}
+```
+
+- `KeyPair::from_seed` and `KeyPair::from_public_key` take Ed25519 and ML-DSA keys alike.
+  `KeyPair::new` and `new_user` and the like still generate Ed25519 keys, where Go nkeys v0.5
+  generates ML-DSA-44; `new_with_algorithm` and `from_raw_seed` take the algorithm.
+- `sign` and `verify` use the empty context. `sign_with_context` and `verify_with_context` take a
+  FIPS 204 context of up to 255 bytes (`ErrorKind::InvalidContext` beyond); an Ed25519 key refuses
+  a non-empty one with `ErrorKind::ContextNotSupported`, as in Go. The NATS contexts are constants:
+  `CONTEXT_CLIENT_AUTH_NONCE_V1`, `CONTEXT_LEAF_AUTH_NONCE_V1`, `CONTEXT_PROXY_AUTH_NONCE_V1` and
+  `CONTEXT_JWT_V2`.
+- ML-DSA signatures are hedged: 32 random bytes go into each, so two signatures of the same
+  message differ, as with Go's `Sign`. `mldsa::KeyPair::sign_with_randomness` takes the 32
+  bytes from the caller instead, for wasm32-unknown-unknown, where `sign` fails, and for
+  known-answer tests: all-zero bytes give FIPS 204's deterministic variant.
+- `id()` is the public key itself for Ed25519 and the hash ID for ML-DSA. `id_from_public_key`,
+  `match_public_key_to_id`, `check_id` and `is_valid_*_id` work with IDs; `check_public_key` and
+  `is_valid_public_*_key` accept full post-quantum public keys. An ID is not a public key: it
+  names a key but cannot verify.
+- `decode_key` decodes any key string, classical or post-quantum, to its kind, role, algorithm
+  and payload, without checking the key material; `encode_seed` and `encode_public_key` build
+  strings from raw bytes.
+- Parsing is as strict as for Ed25519 keys. Any ML-DSA public key of the right length is valid
+  (FIPS 204 has no invalid encoding); an X-Wing curve key's ML-KEM-768 part must pass the modulus
+  check, as Go requires.
+
+**What `pq` widens.** Cargo turns a feature on for every crate in a build, so if any dependency
+turns on `pq` (a NATS client with post-quantum support will), these accept post-quantum strings
+for all code in the build, as their Go counterparts in Go nkeys v0.5 do: `KeyPair::from_seed`,
+`KeyPair::from_public_key`, `check_public_key`, `is_valid_public_key`, the
+`is_valid_public_*_key` functions (`is_valid_public_curve_key` then accepts X-Wing curve keys),
+`parse_decorated_nkey` and `parse_decorated_user_nkey`. `public_key()` and `seed()` then return up
+to 4,156 characters. Code
+that needs a classical key should check for one, with `matches!(kp, KeyPair::Ed25519(_))` (which
+compiles in every build, since `KeyPair` is `#[non_exhaustive]`) or the string's length, rather
+than rely on these to refuse others, and should not size storage for 56 or 58 characters.
+
+ML-DSA is libcrux-ml-dsa's. Its README says that the portable and AVX2 code for field arithmetic,
+NTT polynomial arithmetic and serialization is formally verified with hax and F*
+([libcrux-ml-dsa](https://github.com/cryspen/libcrux/tree/main/libcrux-ml-dsa)); that claim does not
+cover the rest of the crate, nor its NEON code, which signs and verifies on aarch64 (the crate
+generates keys with the portable code). With `fips`, ML-DSA still uses libcrux, outside AWS-LC's
+FIPS module. `docs/post-quantum.md` is the design note.
 
 ## Curve keys: `XKey`, under the `xkeys` feature
 
@@ -285,7 +365,8 @@ through aws-lc-fips-sys). With both on, the FIPS build signs, though aws-lc-sys 
 Cargo unifies features across a build, so if any crate in the tree turns either on, every user of
 nats-nkeys in that build signs with AWS-LC. On wasm32 the two features change nothing: aws-lc-rs
 is not built there, and ed25519-dalek signs. No aws-lc-rs type appears in the API, and `XKey`
-stays on crypto_box, since AWS-LC has no NaCl box.
+stays on crypto_box, since AWS-LC has no NaCl box. ML-DSA (`pq`) is not covered by these features
+either: it always uses libcrux, outside AWS-LC and its FIPS code line.
 
 **The same bytes and verdicts as Go.** Key parsing and the check of a signature's `S` are made by
 the crate, in front of either library, so both backends refuse the same keys and signatures. The
@@ -392,7 +473,8 @@ graph, allowing ISC and OpenSSL only for the crates that carry them.
 
 ## Secrets
 
-A key pair owns one copy of its seed per signing library:
+An Ed25519 key pair owns one copy of its seed per signing library, and an ML-DSA key pair two
+secrets:
 
 - **ed25519-dalek**, the default: one copy, inside ed25519-dalek's signing key, wiped when the key
   pair, or any clone of it, is dropped.
@@ -402,12 +484,16 @@ A key pair owns one copy of its seed per signing library:
   dropped (with AWS-LC's default allocator; a custom allocator installed in AWS-LC decides for
   itself). The crate never reads the seed back from aws-lc-rs, whose `seed()` returns an unwiped
   copy.
+- **ML-DSA**, with `pq` (libcrux-ml-dsa, whatever the Ed25519 library): the seed, in a buffer wiped
+  when the key pair, or any clone of it, is dropped, which `seed()` encodes; and libcrux's
+  expanded signing key (2,560, 4,032 or 4,896 bytes), which libcrux's key generation writes
+  straight into a heap buffer that the key pair, or the clone, wipes on drop.
+  `tests/mldsa_wipe.rs` checks both with an allocator that inspects every freed block.
 
-An `XKey` owns one copy of its seed, in a buffer wiped when
-it, or any clone of it, is dropped. `seed()`, and `XKey::private_key()`, return a `SecretString`,
-wiped on drop and redacted by `Debug`. Seeds are decoded and encoded in buffers that are wiped.
-`decode_seed` returns the raw seed by value, unwiped, for compatibility; prefer
-`KeyPair::from_seed` or `XKey::from_seed`.
+An `XKey` owns one copy of its seed, in a buffer wiped when it, or any clone of it, is dropped.
+`seed()`, and `XKey::private_key()`, return a `SecretString`, wiped on drop and redacted by `Debug`.
+Seeds are decoded and encoded in buffers that are wiped. `decode_seed` returns the raw seed by
+value, unwiped, for compatibility; prefer `KeyPair::from_seed` or `XKey::from_seed`.
 
 Wiping on drop shortens how long a secret stays in memory; it does not guarantee that no copy
 remains. These copies are not wiped:
@@ -417,7 +503,8 @@ remains. These copies are not wiped:
   unwiped copy of the seed in a stack frame. With AWS-LC the crate's own copy moves the same way;
   AWS-LC's stays where AWS-LC allocated it.
 - **Arguments by value.** The `[u8; 32]` passed to `KeyPair::new_from_raw` or
-  `XKey::new_from_raw`: the crate wipes only its own copy.
+  `XKey::new_from_raw`: the crate wipes only its own copy. The seed slice given to
+  `KeyPair::from_raw_seed` or `XKey::from_raw_seed` stays the caller's.
 - **The codec.** Its local variables hold seed bits while a seed is encoded or decoded.
 - **`XKey` construction.** Deriving the public key builds crypto_box's `SecretKey` once from a
   copy of the seed.
@@ -429,6 +516,11 @@ remains. These copies are not wiped:
   tracked until a crypto_box release fixes it. Both Montgomery ladders' intermediate values and the
   Poly1305 state are not wiped either. crypto_box does wipe the shared secret and the box key it
   derives.
+- **ML-DSA key generation** (`pq`). The seed is passed to libcrux by value, a copy on the stack,
+  and libcrux's intermediate values (the expanded matrix, s1, s2, t0 among them) stay on its stack.
+- **Each ML-DSA signature.** libcrux's intermediate values, the secret vectors and the mask among
+  them, stay on its stack. The 32 bytes of hedging randomness are copied out of their wiped
+  buffer into the call; they are of little use without the key, but they are a copy.
 
 The base32 and CRC code is not constant-time, as in Go nkeys.
 
@@ -436,9 +528,10 @@ The base32 and CRC code is not constant-time, as in Go nkeys.
 
 Key generation (`KeyPair::new`, `new_user` and the like, and `XKey::new`) and `XKey::seal` use the
 operating system's random number generator through `getrandom`, on every target but
-wasm32-unknown-unknown, which has none. There, build key pairs with `KeyPair::new_from_raw` or
+wasm32-unknown-unknown, which has none; so do ML-DSA's hedged `sign` and `sign_with_context`
+(`pq`), which fail with `SignatureError` there (use `mldsa::KeyPair::sign_with_randomness`). There, build key pairs with `KeyPair::new_from_raw` or
 `XKey::new_from_raw` from randomness you supply, and seal with `XKey::seal_with_nonce`. The crate
-builds for wasm32-unknown-unknown and wasm32-wasip2, with and without `xkeys`. On
+builds for wasm32-unknown-unknown and wasm32-wasip2 with each of its features. On
 wasm32-unknown-unknown, `read_key_file` is left out too; `parse_key_file` and the credentials
 parsers, which take the contents, are there.
 
@@ -446,6 +539,7 @@ parsers, which take the contents, are there.
 |---|---|---|
 | `xkeys` | off | `XKey`: curve keys and the xkv1 box, through crypto_box 0.9.1 |
 | `aws-lc` | off | Ed25519 signing and verifying through aws-lc-rs on AWS-LC's default build, in place of ed25519-dalek; nothing on wasm32 |
+| `pq` | off | ML-DSA-44, ML-DSA-65 and ML-DSA-87 key pairs, post-quantum key strings and IDs, signing contexts, through libcrux-ml-dsa |
 | `fips` | off | the same through AWS-LC's FIPS code line, aws-lc-fips-sys (not a validated module; needs CMake, Perl and Go, on Windows also Ninja and libclang, and on Windows x86_64 also NASM); nothing on wasm32 |
 
 The minimum supported Rust version is 1.85.
@@ -462,12 +556,15 @@ The minimum supported Rust version is 1.85.
 | crypto_box 0.9.1, with `xkeys` | the xkv1 box: `SalsaBox`, default features off |
 | curve25519-dalek, at least 4.1.3, with `xkeys` | the 4.x line crypto_box uses: its floor, `precomputed-tables` (see RUSTSEC-2026-0620 above), `legacy_compatibility` for the crypto_box workaround above, and `zeroize`, which crypto_box 0.9.1 already turns on, named so the wiping of the scalar and of the low-order check's shared secret does not depend on that |
 | subtle 2.6, with `xkeys` | the constant-time comparison of the all-zero X25519 check in `seal` and `open` |
+| libcrux-ml-dsa 0.0.12, with `pq` | ML-DSA-44, ML-DSA-65 and ML-DSA-87, with FIPS 204 contexts and key generation from the 32-byte seed; parts formally verified, as its README says (see above); default features off |
+| sha2 0.11, with `pq` | SHA-256, SHA-384 and SHA-512 of the post-quantum IDs; already in the tree through ed25519-dalek |
 
 ## Testing
 
 ```sh
 cargo test
 cargo test --features xkeys
+cargo test --features pq
 cargo test --features xkeys,aws-lc   # also fips, which needs CMake, Perl and Go
 cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summary
 ```
@@ -492,11 +589,15 @@ cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summa
   parse on which the two disagree in a known class.
 - **Ed25519 edge vectors** from ed25519-speccheck and Wycheproof, with Go's verdicts: the crate
   gives Go nkeys' verdict on every case.
-- **Post-quantum key strings** (`tests/post_quantum_strings.rs`): recognised by
-  `is_post_quantum_key`, found in key files, and refused with `PostQuantumNotEnabled` (or
-  `IncorrectKeyType` for the wrong kind of key), from strings built by an encoder of the test's
-  own and checked against a Go vector seed; `tests/creds.rs` checks that no post-quantum seed is
-  handed out as a JWT.
+- **Go nkeys' post-quantum vectors** (`tests/pq_vectors.rs` under `pq`), from nats-io/nkeys#101:
+  every signing key string, ID and private key, the deterministic signatures with and without a
+  NATS context, and the invalid inputs. `tests/pq_api.rs` covers the post-quantum API's refusals
+  and round trips, and `tests/mldsa_wipe.rs` the wiping of ML-DSA secrets.
+- **Post-quantum strings in every build** (`tests/post_quantum_strings.rs`, which runs with and
+  without the features): recognised by `is_post_quantum_key`, found in key files, and refused with
+  `PostQuantumNotEnabled` (or `IncorrectKeyType` for the wrong kind of key) where the build lacks
+  the feature, from strings built by an encoder of the test's own and checked against a Go vector
+  seed.
 - **Fuzzing** (`fuzz/`, with cargo-fuzz on nightly): key and seed parsing, the credentials
   parsers, `open`, and round trips.
 

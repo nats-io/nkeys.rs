@@ -48,23 +48,32 @@ pub enum ErrorKind {
     CodecFailure,
     /// The key is of the wrong type for the operation: a curve key where a signing key is
     /// needed, or the reverse; a post-quantum key ID or private key where a public key is
-    /// needed; a key pair without a seed asked for its seed; or a key of an unexpected role.
+    /// needed, or a full post-quantum public key where an ID is; a key pair without a seed asked
+    /// for its seed; or a key of an unexpected role.
     IncorrectKeyType,
     /// A payload is not valid, or failed to decrypt.
     InvalidPayload,
-    /// A signature does not have the expected length, 64 bytes for Ed25519.
+    /// A signature does not have the expected length: 64 bytes for Ed25519, and 2,420, 3,309 or
+    /// 4,627 bytes for ML-DSA-44, ML-DSA-65 or ML-DSA-87.
     InvalidSignatureLength,
     /// A curve peer key, the recipient of a seal or the sender of an open, gives an all-zero
     /// X25519 shared secret with this key: the check of RFC 7748 section 6.1, which every
     /// low-order point fails and no key made from a seed does.
     InvalidPeerKey,
-    /// A valid post-quantum key string, in the format of Go nkeys v0.5, given to a build of the
-    /// crate without the feature it needs: `pq` for an ML-DSA key, `xkeys-pq` for an X-Wing curve
-    /// key. [`is_post_quantum_key`](crate::is_post_quantum_key) tells such strings apart.
+    /// A valid post-quantum key string, in the format of Go nkeys v0.5, that this build of the
+    /// crate cannot use: an ML-DSA key without the `pq` feature, or an X-Wing curve key, which
+    /// this version does not support. [`is_post_quantum_key`](crate::is_post_quantum_key) tells
+    /// such strings apart.
     PostQuantumNotEnabled,
-    /// The algorithm is not one a key of this role may have: a post-quantum string whose header
-    /// names ML-DSA with the curve role, or X-Wing with a signing role.
+    /// The algorithm is not known, or is not one a key of this role may have, or not one the
+    /// operation supports: ML-DSA with the curve role, X25519 or X-Wing with a signing role.
     InvalidAlgorithm,
+    /// A signing context is longer than 255 bytes, the most FIPS 204 allows.
+    InvalidContext,
+    /// A non-empty signing context was given to a key whose algorithm has none: Ed25519.
+    ContextNotSupported,
+    /// A valid public key whose ID is not the ID it was checked against.
+    KeyIdMismatch,
 }
 
 /// Builds an [`Error`](crate::error::Error) of the given [`ErrorKind`](crate::error::ErrorKind)
@@ -103,6 +112,9 @@ impl ErrorKind {
             ErrorKind::InvalidPeerKey => "Invalid peer key",
             ErrorKind::PostQuantumNotEnabled => "Post-quantum key not supported by this build",
             ErrorKind::InvalidAlgorithm => "Invalid algorithm",
+            ErrorKind::InvalidContext => "Invalid signature context",
+            ErrorKind::ContextNotSupported => "Signature context not supported",
+            ErrorKind::KeyIdMismatch => "Public key does not match ID",
         }
     }
 }

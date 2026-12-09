@@ -20,6 +20,7 @@ include = [
     "/tests/data/not-offered-without-xkeys.txt",
     "/tests/data/nkeys-vectors.json",
     "/tests/data/go-vectors.json",
+    "/tests/data/go-pq-vectors.json",
     "/tests/data/ed25519/wycheproof-ed25519_test.json",
     "/Cargo.toml",
     "/LICENSE",
@@ -52,6 +53,17 @@ curve25519-dalek-4 = { package = "curve25519-dalek", version = "4.1.3", default-
 # The constant-time comparison of the all-zero X25519 check in `seal` and `open`, under `xkeys`.
 subtle = { version = "2.6.1", default-features = false, optional = true }
 
+# ML-DSA-44, ML-DSA-65 and ML-DSA-87 (FIPS 204), under `pq`: Cryspen's libcrux. Its README says
+# the portable and AVX2 code for field arithmetic, NTT polynomial arithmetic and serialization is
+# formally verified with hax and F*; on aarch64 it signs and verifies with its NEON code, which
+# that claim does not cover. It signs with a FIPS 204 context and builds keys from the 32-byte
+# seed ξ, both of which Go nkeys' ML-DSA keys rely on. Default features off: `std` reaches only
+# tls_codec, which is not used. 0.0.12 is past RUSTSEC-2026-0125 and RUSTSEC-2026-0126.
+libcrux-ml-dsa = { version = "0.0.12", default-features = false, features = ["mldsa44", "mldsa65", "mldsa87"], optional = true }
+# SHA-256, SHA-384 and SHA-512 of the post-quantum key IDs, under `pq`. Already in the tree
+# through ed25519-dalek.
+sha2 = { version = "0.11.0", default-features = false, optional = true }
+
 # Key generation exists only where the operating system offers randomness: everywhere but
 # wasm32-unknown-unknown. A target-gated dependency, not a Cargo feature, so no dependent can
 # turn it on where getrandom cannot build without a JavaScript backend.
@@ -78,6 +90,10 @@ aws-lc = ["dep:aws-lc-rs", "aws-lc-rs/aws-lc-sys"]
 # to build, on Windows also Ninja and libclang, and on Windows x86_64 also NASM. With both
 # features on, aws-lc-rs uses the FIPS build.
 fips = ["dep:aws-lc-rs", "aws-lc-rs/fips"]
+# Post-quantum signing keys, byte-compatible with Go nkeys: ML-DSA-44, ML-DSA-65 and ML-DSA-87
+# key pairs of every signing role, their seed, public-key and ID strings, and signing with a
+# FIPS 204 context.
+pq = ["dep:libcrux-ml-dsa", "dep:sha2"]
 
 [[example]]
 name = "interop"
@@ -100,6 +116,6 @@ missing_docs = "warn"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
 
 [package.metadata.docs.rs]
-features = ["xkeys"]
+features = ["xkeys", "pq"]
 rustdoc-args = ["--cfg", "docsrs"]
 

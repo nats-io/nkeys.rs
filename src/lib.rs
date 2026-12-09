@@ -49,12 +49,12 @@
 //!
 //! ## Keys
 //!
-//! A public key is 56 characters: a role letter, then the base32 encoding of the key and a
-//! checksum. A seed is 58 characters starting with `S` and the role letter. The roles are
-//! **O** operator, **A** account, **U** user, **N** server and **C** cluster, all Ed25519, and
-//! **X**, a curve (X25519) key used to seal payloads, which a [`KeyPair`] never holds. A private
-//! key is encoded with **P**. The post-quantum keys of Go nkeys v0.5 are longer; see
-//! "Post-quantum key strings" below.
+//! An Ed25519 or X25519 public key is 56 characters: a role letter, then the base32 encoding of
+//! the key and a checksum. Its seed is 58 characters starting with `S` and the role letter. The
+//! roles are **O** operator, **A** account, **U** user, **N** server and **C** cluster, the
+//! signing roles, and **X**, a curve key used to seal payloads, which a [`KeyPair`] never holds.
+//! A private key is encoded with **P**. The post-quantum keys of Go nkeys v0.5 are longer; see
+//! "Post-quantum keys" below.
 //!
 //! Only the one canonical string of each key is accepted. Lower case, padding, a line ending,
 //! a wrong length, non-zero unused bits and stray low bits in the prefix or role are refused,
@@ -77,15 +77,15 @@
 //!
 //! ## Other key types
 //!
-//! [`KeyPair`] is a key pair over algorithms, Ed25519 its one algorithm today, and
-//! [`ed25519::KeyPair`] is the concrete Ed25519 type it wraps. [`KeyPair`], [`KeyPairType`]
-//! and [`ErrorKind`](error::ErrorKind) are `#[non_exhaustive]`. Outside the [`ed25519`] module,
-//! public keys and signatures cross the API as strings, slices and `Vec<u8>`, so other
-//! algorithms can be added in a minor release. Three exceptions are kept from the `nkeys` crate,
-//! all for the 32-byte keys of today: [`KeyPair::new_from_raw`] takes a `[u8; 32]` seed, and the
-//! module-level [`from_public_key`] and [`decode_seed`] return `(u8, [u8; 32])`. A key type with
-//! other sizes gets functions of its own. `XKey`, under `xkeys`, is a concrete X25519 type, like
-//! those of the [`ed25519`] module, and takes and gives 32-byte keys and 24-byte nonces.
+//! [`KeyPair`] is a key pair over algorithms, Ed25519 and, with the `pq` feature, ML-DSA, and
+//! [`ed25519::KeyPair`] (and `mldsa::KeyPair`) is the concrete type it wraps. [`KeyPair`],
+//! [`KeyPairType`] and [`ErrorKind`](error::ErrorKind) are `#[non_exhaustive]`. Outside the
+//! concrete modules, public keys and signatures cross the API as strings, slices and `Vec<u8>`, so
+//! other algorithms can be added in a minor release. Three exceptions are kept from the `nkeys`
+//! crate, all for the 32-byte keys of today: [`KeyPair::new_from_raw`] takes a `[u8; 32]` seed, and
+//! the module-level [`from_public_key`] and [`decode_seed`] return `(u8, [u8; 32])`. A key type
+//! with other sizes gets functions of its own. `XKey`, under `xkeys`, is a concrete X25519 type,
+//! like those of the [`ed25519`] module, and takes and gives 32-byte keys and 24-byte nonces.
 //!
 //! ## Curve keys
 //!
@@ -93,18 +93,61 @@
 //! and seals and opens payloads in the xkv1 format of Go nkeys' `Seal` and `Open`, with
 //! crypto_box's `SalsaBox`. The feature is off by default.
 //!
-//! ## Post-quantum key strings
+//! ## Post-quantum keys
 //!
-//! Go nkeys v0.5 ([nats-io/nkeys#101]) generates post-quantum keys by default: ML-DSA seeds such
-//! as `SUPQ2…` (61 characters), public keys such as `UPQ2…` (2,108 to 4,156) and X-Wing curve
-//! keys such as `XPQW…`. This version of the crate uses no post-quantum key, but it recognises
-//! their strings: [`is_post_quantum_key`] tells them apart, [`parse_key_file`] finds them, and
-//! [`parse_decorated_jwt`] never hands out a post-quantum seed as a JWT. [`KeyPair::from_seed`],
-//! [`KeyPair::from_public_key`], `XKey::from_seed` and `XKey::from_public_key` refuse a valid
-//! one with [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), or with
-//! `IncorrectKeyType` when it is the wrong kind of key for them, rather than as a malformed key.
+//! With the `pq` feature, a [`KeyPair`] also holds ML-DSA-44, ML-DSA-65 or ML-DSA-87 keys
+//! (FIPS 204), in the formats of Go nkeys v0.5 ([nats-io/nkeys#101]): a seed is 61 characters,
+//! `S`, the role letter, `PQ` and the parameter (`2`, `3` or `5`), such as `SUPQ2…`; a full
+//! public key is `UPQ2…`, 2,108 to 4,156 characters; and an ID, the hash of the public key, is
+//! 60 to 111 characters. [`KeyPair::from_seed`] and [`KeyPair::from_public_key`] take either
+//! kind of key; `KeyPair::new_with_algorithm` and `KeyPair::from_raw_seed` make one of a
+//! given `Algorithm`. `KeyPair::sign_with_context` and `KeyPair::verify_with_context` take
+//! a FIPS 204 context of up to 255 bytes, such as `CONTEXT_CLIENT_AUTH_NONCE_V1`; Ed25519
+//! refuses a non-empty one. `decode_key` decodes any key string, and `id_from_public_key`,
+//! `match_public_key_to_id` and `check_id` work with IDs. `mldsa::KeyPair` is the concrete
+//! ML-DSA type.
+//!
+//! In every build, with or without these features, the crate recognises post-quantum key
+//! strings: [`is_post_quantum_key`] tells them apart, [`parse_key_file`] finds them, and
+//! [`parse_decorated_jwt`] never hands one out as a JWT. A build without `pq` refuses a valid
+//! ML-DSA key in [`KeyPair::from_seed`] and [`KeyPair::from_public_key`] with
+//! [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), naming the feature, rather
+//! than as a malformed key. This version has no X-Wing curve keys: `XKey::from_seed` and
+//! `XKey::from_public_key` refuse them the same way in every build.
+//!
+//! ```
+//! # #[cfg(feature = "pq")]
+//! # fn main() -> Result<(), nats_nkeys::error::Error> {
+//! use nats_nkeys::{Algorithm, CONTEXT_CLIENT_AUTH_NONCE_V1, KeyPair, KeyPairType};
+//!
+//! let user = KeyPair::new_with_algorithm(KeyPairType::User, Algorithm::MlDsa44)?;
+//! let nonce = b"server nonce";
+//! let sig = user.sign_with_context(nonce, CONTEXT_CLIENT_AUTH_NONCE_V1)?;
+//!
+//! let verifier = KeyPair::from_public_key(&user.public_key())?;
+//! verifier.verify_with_context(nonce, &sig, CONTEXT_CLIENT_AUTH_NONCE_V1)?;
+//! assert!(user.id().starts_with("UPQ2"));
+//! # Ok(())
+//! # }
+//! # #[cfg(not(feature = "pq"))]
+//! # fn main() {}
+//! ```
 //!
 //! [nats-io/nkeys#101]: https://github.com/nats-io/nkeys/pull/101
+//!
+//! ### What `pq` widens
+//!
+//! Cargo turns a feature on for every crate in a build that uses this one, so if any dependency
+//! turns on `pq` (a NATS client with post-quantum support will), these accept post-quantum
+//! strings for all code in the build, as their Go counterparts in Go nkeys v0.5 do:
+//! `KeyPair::from_seed` and `KeyPair::from_public_key`; `check_public_key`,
+//! `is_valid_public_key` and the `is_valid_public_*_key` functions (`is_valid_public_curve_key`
+//! then accepts X-Wing curve keys); `parse_decorated_nkey` and `parse_decorated_user_nkey`.
+//! `public_key()` and `seed()` then return 61 to 4,156 characters for a post-quantum key. Code
+//! that needs a classical key should check for one, with `matches!(kp, KeyPair::Ed25519(_))`
+//! (which compiles in every build, since `KeyPair` is `#[non_exhaustive]`) or the string's
+//! length, not rely on these functions to refuse others, and should not size storage for 56 or
+//! 58 characters.
 //!
 //! ## Features and targets
 //!
@@ -118,7 +161,8 @@
 //! Ed25519 is signed and verified with ed25519-dalek by default. The `aws-lc` feature signs and
 //! verifies with aws-lc-rs on AWS-LC's default build instead, and `fips` with AWS-LC's FIPS
 //! code line in FIPS mode, which is not by itself a validated module; the README says what the
-//! FIPS certificates cover. Exactly one library signs and verifies in a build, and the two give
+//! FIPS certificates cover. ML-DSA, with `pq`, always uses libcrux, outside AWS-LC and its FIPS
+//! code line. Exactly one library signs and verifies Ed25519 in a build, and the two give
 //! the same signatures and the same verdicts: key parsing and the check of a signature's `S` are
 //! made by the crate, in front of either. On wasm32, where aws-lc-rs is not built, the two
 //! features change nothing.
@@ -131,8 +175,13 @@ mod codec;
 mod creds;
 pub mod ed25519;
 pub mod error;
-// The decoding of post-quantum key strings, for their recognition (see "Post-quantum key
-// strings" in the crate documentation).
+#[cfg(feature = "pq")]
+#[cfg_attr(docsrs, doc(cfg(feature = "pq")))]
+pub mod mldsa;
+#[cfg(feature = "pq")]
+mod pq;
+// Compiled in every build: the default build needs only its seed decoding, so that a
+// credentials file never hands out a post-quantum seed as its JWT (`creds.rs`).
 mod pqcodec;
 mod secret;
 #[cfg(test)]
@@ -149,6 +198,19 @@ pub use creds::read_key_file;
 pub use creds::{
     parse_decorated_jwt, parse_decorated_nkey, parse_decorated_user_nkey, parse_key_file,
 };
+#[cfg(feature = "pq")]
+pub use pq::{
+    CONTEXT_CLIENT_AUTH_NONCE_V1, CONTEXT_JWT_V2, CONTEXT_LEAF_AUTH_NONCE_V1,
+    CONTEXT_PROXY_AUTH_NONCE_V1, MAX_CONTEXT_LENGTH, check_id, decode_key, encode_public_key,
+    encode_seed, id_from_public_key, is_valid_account_id, is_valid_cluster_id, is_valid_curve_id,
+    is_valid_id, is_valid_operator_id, is_valid_server_id, is_valid_user_id,
+    match_public_key_to_id,
+};
+#[cfg(feature = "pq")]
+pub(crate) use pq::{fill_random, pq_public_key};
+#[cfg(feature = "pq")]
+#[cfg_attr(docsrs, doc(cfg(feature = "pq")))]
+pub use pqcodec::{Algorithm, DecodedKey, KeyKind};
 pub use secret::SecretString;
 #[cfg(feature = "xkeys")]
 #[cfg_attr(docsrs, doc(cfg(feature = "xkeys")))]
@@ -170,23 +232,34 @@ type Result<T> = core::result::Result<T, Error>;
 
 /// A key pair, or the public half of one, of any algorithm the crate supports.
 ///
-/// Ed25519 is the one algorithm today. The type is `#[non_exhaustive]`, so other algorithms can
-/// be added without a breaking release; code matching on it needs a wildcard arm. Most code
-/// never matches: the methods below work for every algorithm.
+/// The algorithms are Ed25519 and, with the `pq` feature, ML-DSA. The type is
+/// `#[non_exhaustive]`, so other algorithms can be added without a breaking release; code
+/// matching on it needs a wildcard arm. Most code never matches: the methods below work for
+/// every algorithm.
 ///
-/// `Debug` shows only the role; the seed is wiped when the key pair, or any clone of it, is
-/// dropped.
+/// `Debug` shows the role, and for ML-DSA the algorithm, never a secret; the seed is wiped when
+/// the key pair, or any clone of it, is dropped.
 #[non_exhaustive]
 #[derive(Clone)]
+// The large variant is the Ed25519 one, as it was before the ML-DSA variant (which keeps its keys
+// on the heap) came; boxing it would change the public type of the variant.
+#[cfg_attr(feature = "pq", allow(clippy::large_enum_variant))]
 pub enum KeyPair {
     /// An Ed25519 key pair: an operator, account, user, server or cluster key.
     Ed25519(ed25519::KeyPair),
+    /// An ML-DSA-44, ML-DSA-65 or ML-DSA-87 key pair: a post-quantum operator, account, user,
+    /// server or cluster key. Under the `pq` feature.
+    #[cfg(feature = "pq")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "pq")))]
+    MlDsa(mldsa::KeyPair),
 }
 
 impl fmt::Debug for KeyPair {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             KeyPair::Ed25519(kp) => fmt::Debug::fmt(kp, f),
+            #[cfg(feature = "pq")]
+            KeyPair::MlDsa(kp) => fmt::Debug::fmt(kp, f),
         }
     }
 }
@@ -273,10 +346,20 @@ impl KeyPair {
     /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType): use `XKey::from_seed` under the
     /// `xkeys` feature.
     ///
-    /// A valid post-quantum seed (Go nkeys v0.5's ML-DSA format, `SUPQ2…` and the like) is
-    /// refused with [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), not as a
-    /// malformed seed; an X-Wing curve seed (`SXPQW…`) with `IncorrectKeyType`.
+    /// With the `pq` feature, which any crate in the build can turn on, it also takes an ML-DSA
+    /// seed, such as `SUPQ2…` (61 characters), and
+    /// refuses an X-Wing curve seed (`SXPQW…`) with
+    /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType).
+    ///
+    /// Without `pq`, a valid ML-DSA seed is refused with
+    /// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), not as a malformed
+    /// seed.
     pub fn from_seed(source: &str) -> Result<KeyPair> {
+        #[cfg(feature = "pq")]
+        if pqcodec::looks_like_pq_seed(source) {
+            return pq::key_pair_from_pq_seed(source);
+        }
+        #[cfg(not(feature = "pq"))]
         if let Some(e) = post_quantum_refusal(source, PqTaker::SigningSeed) {
             return Err(e);
         }
@@ -290,30 +373,46 @@ impl KeyPair {
     /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType), and an Ed25519 key that is
     /// small-order or not a curve point with [`VerifyError`](error::ErrorKind::VerifyError).
     ///
-    /// A valid full post-quantum public key (`UPQ2…` and the like) is refused with
-    /// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), and a post-quantum ID,
-    /// private key or X-Wing curve key with `IncorrectKeyType`.
+    /// With the `pq` feature, which any crate in the build can turn on, it also takes a full ML-DSA
+    /// public key, such as `UPQ2…`. It refuses
+    /// a post-quantum ID, which names a key but cannot verify, and an X-Wing curve key with
+    /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType).
+    ///
+    /// Without `pq`, a valid full ML-DSA public key is refused with
+    /// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), and a post-quantum ID
+    /// or X-Wing key with `IncorrectKeyType` as above.
     pub fn from_public_key(source: &str) -> Result<KeyPair> {
+        #[cfg(feature = "pq")]
+        if pqcodec::looks_like_pq_public_key_or_id(source) {
+            return pq::key_pair_from_pq_public_key(source);
+        }
+        #[cfg(not(feature = "pq"))]
         if let Some(e) = post_quantum_refusal(source, PqTaker::SigningPublicKey) {
             return Err(e);
         }
         ed25519::KeyPair::from_public_key(source).map(KeyPair::Ed25519)
     }
 
-    /// The encoded public key, such as `UAB3…`.
+    /// The encoded public key, such as `UAB3…`; for an ML-DSA key, the full public key, such as
+    /// `UPQ2…`, of 2,108 to 4,156 characters.
     pub fn public_key(&self) -> String {
         match self {
             KeyPair::Ed25519(kp) => kp.public_key(),
+            #[cfg(feature = "pq")]
+            KeyPair::MlDsa(kp) => kp.public_key(),
         }
     }
 
     /// Signs `input`, returning the signature.
     ///
     /// Fails with [`SignatureError`](error::ErrorKind::SignatureError) if the key pair has no
-    /// seed.
+    /// seed. An ML-DSA key pair signs with the empty context and the hedged variant, as Go
+    /// nkeys' `Sign` does (see `mldsa::KeyPair::sign_with_context` for its refusals).
     pub fn sign(&self, input: &[u8]) -> Result<Vec<u8>> {
         match self {
             KeyPair::Ed25519(kp) => kp.sign(input),
+            #[cfg(feature = "pq")]
+            KeyPair::MlDsa(kp) => kp.sign(input),
         }
     }
 
@@ -325,6 +424,8 @@ impl KeyPair {
     pub fn verify(&self, input: &[u8], sig: &[u8]) -> Result<()> {
         match self {
             KeyPair::Ed25519(kp) => kp.verify(input, sig),
+            #[cfg(feature = "pq")]
+            KeyPair::MlDsa(kp) => kp.verify(input, sig),
         }
     }
 
@@ -335,6 +436,8 @@ impl KeyPair {
     pub fn seed(&self) -> Result<SecretString> {
         match self {
             KeyPair::Ed25519(kp) => kp.seed(),
+            #[cfg(feature = "pq")]
+            KeyPair::MlDsa(kp) => kp.seed(),
         }
     }
 
@@ -342,6 +445,8 @@ impl KeyPair {
     pub fn key_pair_type(&self) -> KeyPairType {
         match self {
             KeyPair::Ed25519(kp) => kp.key_pair_type(),
+            #[cfg(feature = "pq")]
+            KeyPair::MlDsa(kp) => kp.key_pair_type(),
         }
     }
 }
@@ -418,7 +523,9 @@ impl TryFrom<u8> for KeyPairType {
 /// to a curve (`X`) key, as in Go nkeys.
 ///
 /// A valid post-quantum key string is refused with
-/// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled).
+/// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled) in a build without `pq`,
+/// and with [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType) in one with it: this
+/// function gives 32-byte keys only.
 pub fn from_public_key(source: &str) -> Result<(u8, [u8; 32])> {
     if let Some(e) = post_quantum_refusal(source, PqTaker::Raw32) {
         return Err(e);
@@ -467,10 +574,10 @@ pub(crate) fn decode_seed_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
 /// like), canonical, with a matching CRC, a known header and the right length. The key material
 /// is not checked.
 ///
-/// This version of the crate uses no post-quantum key: `KeyPair::from_seed` and the like refuse
-/// such strings with [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled) (or
-/// `IncorrectKeyType` where the kind is wrong), and this tells them apart from malformed input
-/// before trying.
+/// Available in every build, with or without the `pq` feature. A build without `pq` refuses such
+/// strings in `KeyPair::from_seed` and the like with
+/// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled) (or `IncorrectKeyType`
+/// where the kind is wrong), and this tells them apart from malformed input before trying.
 ///
 /// ```
 /// let go_v05_user_seed = "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2";
@@ -485,9 +592,11 @@ pub fn is_post_quantum_key(source: &str) -> bool {
 /// What a function that refuses the post-quantum strings it cannot take was asked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PqTaker {
-    /// A signing key pair's seed: `KeyPair::from_seed`.
+    /// A signing key pair's seed: `KeyPair::from_seed` without `pq`.
+    #[cfg_attr(feature = "pq", allow(dead_code))]
     SigningSeed,
-    /// A signing key pair's public key: `KeyPair::from_public_key`.
+    /// A signing key pair's public key: `KeyPair::from_public_key` without `pq`.
+    #[cfg_attr(feature = "pq", allow(dead_code))]
     SigningPublicKey,
     /// A curve key's seed: `XKey::from_seed`.
     #[cfg_attr(not(feature = "xkeys"), allow(dead_code))]
@@ -499,11 +608,12 @@ pub(crate) enum PqTaker {
     Raw32,
 }
 
-/// The refusal of a valid post-quantum key string, so that the error names the reason (no
-/// post-quantum support, or the wrong kind of key) rather than a length; or `None` if `source` is
-/// not shaped like a post-quantum string, which then goes to the classical decoder as before. A
-/// string shaped like one (its length and the `PQ` after the role letter) that does not decode is
-/// refused with the post-quantum decoder's own error.
+/// The refusal of a valid post-quantum key string by a function that cannot take it in this
+/// build, so that the error names the reason (the missing feature, or the wrong kind of key)
+/// rather than a length; or `None` if `source` is not shaped like a post-quantum string, which
+/// then goes to the classical decoder as before. A string shaped like one (its length and the
+/// `PQ` after the role letter) that does not decode is refused with the post-quantum decoder's
+/// own error, as a build with `pq` refuses it.
 pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error> {
     let shaped = match taker {
         PqTaker::SigningSeed | PqTaker::CurveSeed => pqcodec::looks_like_pq_seed(source),
@@ -540,7 +650,7 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
         err!(
             IncorrectKeyType,
             "an X-Wing curve {}: curve keys are XKeys, and this version of nats-nkeys has no \
-             post-quantum keys",
+             X-Wing keys",
             kind
         )
     } else if curve_taker && !curve {
@@ -560,11 +670,25 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
             "expected a public key, got a post-quantum {}, which cannot verify",
             kind
         )
-    } else {
+    } else if curve_taker {
         err!(
             PostQuantumNotEnabled,
-            "a post-quantum {} {}{} (Go nkeys v0.5); this version of nats-nkeys has no \
-             post-quantum keys",
+            "an X-Wing curve {}; this version of nats-nkeys has no X-Wing keys",
+            kind
+        )
+    } else if signing || !cfg!(feature = "pq") {
+        err!(
+            PostQuantumNotEnabled,
+            "a post-quantum {} {}{}; this build of nats-nkeys has no `pq` feature",
+            alg,
+            role,
+            kind
+        )
+    } else {
+        err!(
+            IncorrectKeyType,
+            "a post-quantum {} {}{}; this function gives 32-byte classical keys only: use \
+             decode_key",
             alg,
             role,
             kind
@@ -580,7 +704,22 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
 /// A key that is valid but of another role is refused with
 /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType); otherwise the refusals are those
 /// of [`from_public_key`]. The `is_valid_public_*` functions are this check as a `bool`.
+///
+/// With the `pq` feature, which any crate in the build can turn on, it also accepts a full
+/// post-quantum public key whose key material
+/// parses, as Go nkeys' `IsValidPublic*Key` do; a post-quantum ID is refused with
+/// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType).
 pub fn check_public_key(source: &str, expected: KeyPairType) -> Result<()> {
+    #[cfg(feature = "pq")]
+    if pqcodec::looks_like_pq_public_key_or_id(source) {
+        let decoded = pq_public_key(source)?;
+        let role = decoded.role().expect("a public key has a role");
+        return if role == expected {
+            Ok(())
+        } else {
+            Err(wrong_role(&expected, &role))
+        };
+    }
     let (prefix, _) = from_public_key(source)?;
     if prefix == codec::prefix_byte(&expected) {
         Ok(())
@@ -596,41 +735,70 @@ pub fn check_public_key(source: &str, expected: KeyPairType) -> Result<()> {
 }
 
 /// Whether `source` is a valid encoded public key of any role, curve keys included. Go
-/// nkeys' `IsValidPublicKey`.
+/// nkeys' `IsValidPublicKey`. With the `pq` feature, which any crate in the build can turn on,
+/// full post-quantum public keys count; IDs do not.
 pub fn is_valid_public_key(source: &str) -> bool {
+    #[cfg(feature = "pq")]
+    if pqcodec::looks_like_pq_public_key_or_id(source) {
+        return pq_public_key(source).is_ok();
+    }
     from_public_key(source).is_ok()
 }
 
 /// Whether `source` is a valid encoded user public key. Go nkeys' `IsValidPublicUserKey`.
+///
+/// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
+/// also accepts a full post-quantum public key of the role, 2,108 to 4,156 characters (see the
+/// crate documentation, "What `pq` widens").
 pub fn is_valid_public_user_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::User).is_ok()
 }
 
 /// Whether `source` is a valid encoded account public key. Go nkeys'
 /// `IsValidPublicAccountKey`.
+///
+/// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
+/// also accepts a full post-quantum public key of the role, 2,108 to 4,156 characters (see the
+/// crate documentation, "What `pq` widens").
 pub fn is_valid_public_account_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::Account).is_ok()
 }
 
 /// Whether `source` is a valid encoded server public key. Go nkeys' `IsValidPublicServerKey`.
+///
+/// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
+/// also accepts a full post-quantum public key of the role, 2,108 to 4,156 characters (see the
+/// crate documentation, "What `pq` widens").
 pub fn is_valid_public_server_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::Server).is_ok()
 }
 
 /// Whether `source` is a valid encoded cluster public key. Go nkeys'
 /// `IsValidPublicClusterKey`.
+///
+/// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
+/// also accepts a full post-quantum public key of the role, 2,108 to 4,156 characters (see the
+/// crate documentation, "What `pq` widens").
 pub fn is_valid_public_cluster_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::Cluster).is_ok()
 }
 
 /// Whether `source` is a valid encoded operator public key. Go nkeys'
 /// `IsValidPublicOperatorKey`.
+///
+/// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
+/// also accepts a full post-quantum public key of the role, 2,108 to 4,156 characters (see the
+/// crate documentation, "What `pq` widens").
 pub fn is_valid_public_operator_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::Operator).is_ok()
 }
 
 /// Whether `source` is a valid encoded curve (X25519) public key: exactly 56 characters and
 /// 32 key bytes. Go nkeys' `IsValidPublicCurveKey`, without its leniency on the length.
+///
+/// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
+/// also accepts an X-Wing curve public key (`XPQW…`, 4,053 characters), which `XKey` cannot
+/// take (see the crate documentation, "What `pq` widens").
 pub fn is_valid_public_curve_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::Curve).is_ok()
 }
@@ -638,7 +806,18 @@ pub fn is_valid_public_curve_key(source: &str) -> bool {
 // ---------------------------------------------------------------------------------------------
 // Errors from the core
 
-fn role_name(role: &KeyPairType) -> &'static str {
+/// The error for a valid key of another role.
+#[cfg(feature = "pq")]
+pub(crate) fn wrong_role(expected: &KeyPairType, found: &KeyPairType) -> Error {
+    err!(
+        IncorrectKeyType,
+        "wrong role: expected {}, got {}",
+        role_name(expected),
+        role_name(found)
+    )
+}
+
+pub(crate) fn role_name(role: &KeyPairType) -> &'static str {
     match role {
         KeyPairType::Server => "server",
         KeyPairType::Cluster => "cluster",

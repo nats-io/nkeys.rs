@@ -11,25 +11,36 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Key strings of the post-quantum formats of Go nkeys v0.5 (nats-io/nkeys#101), recognised
-//! in every build: the `<Role>PQ<Param>` headers of ML-DSA and X-Wing seeds, full public keys,
-//! hash IDs and private keys, and the classical one-byte key and two-byte seed headers they
-//! share a format with.
+//! Key strings of every algorithm: the classical one-byte key header and
+//! two-byte seed header of Ed25519 and X25519 keys, and the post-quantum `<Role>PQ<Param>`
+//! headers of Go nkeys v0.5, for seeds, full public keys, hash IDs and private keys.
 //!
-//! This version of the crate uses no post-quantum key. It decodes their strings only to tell them
-//! apart: so that a credentials file never hands out a post-quantum seed as its JWT, a key file's
-//! post-quantum key is found, and the constructors refuse a valid one with
-//! `ErrorKind::PostQuantumNotEnabled`, which names the reason, rather than as a malformed key.
+//! It reuses the base32 and CRC-16 of the codec core, `codec.rs`, which stays as it is: the
+//! Ed25519 and X25519 paths of the crate still decode through the core alone. This module is not
+//! part of what `scripts/check-aeneas.sh` checks; it allocates, and its inputs run to 4,156
+//! characters.
 //!
-//! It reuses the base32 and CRC-16 of the codec core, `codec.rs`, which stays as it is. This
-//! module is not part of what `scripts/check-aeneas.sh` checks; it allocates, and its inputs run
-//! to 4,156 characters. The rules are Go nkeys' (`strkey.go` of nats-io/nkeys#101).
+//! The rules are Go nkeys' (`strkey.go` of nats-io/nkeys#101), stricter in one place: a payload
+//! of the wrong length for its kind and algorithm is refused when encoding too.
+//!
+//! The module is compiled in every build, without `pq` too, where only its decoding is used: the
+//! credentials and key-file parsers, `is_post_quantum_key`, and the refusals that name a missing
+//! feature recognise post-quantum strings in any build. The ID hashing, the one part that needs a
+//! dependency (sha2), is compiled with `pq` only; the public types are exported with `pq` only.
 
+// Without `pq`, only the decoding has callers, so the rest is dead code there.
+#![cfg_attr(not(feature = "pq"), allow(dead_code))]
+
+use core::fmt;
+use core::str::FromStr;
+
+#[cfg(feature = "pq")]
+use sha2::{Digest, Sha256, Sha384, Sha512};
 use zeroize::Zeroizing;
 
 use crate::codec::{self, KeyPairType};
-use crate::err;
 use crate::error::Error;
+use crate::{Result, err};
 
 // ---------------------------------------------------------------------------------------------
 // Algorithms and kinds
@@ -37,9 +48,11 @@ use crate::error::Error;
 /// The algorithm of a key.
 ///
 /// The names are Go nkeys' (`Alg.String()`): `ed25519`, `x25519`, `ml-dsa-44`, `ml-dsa-65`,
-/// `ml-dsa-87` and `xwing-ml-dsa-44`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Algorithm {
+/// `ml-dsa-87` and `xwing-ml-dsa-44`. The type is `#[non_exhaustive]`: code matching on it needs
+/// a wildcard arm.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Algorithm {
     /// Ed25519, the classical signing algorithm of the operator, account, user, server and
     /// cluster roles.
     Ed25519,
@@ -58,7 +71,7 @@ pub(crate) enum Algorithm {
 
 impl Algorithm {
     /// Go nkeys' name of the algorithm, such as `ml-dsa-44`.
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Algorithm::Ed25519 => "ed25519",
             Algorithm::X25519 => "x25519",
@@ -70,7 +83,7 @@ impl Algorithm {
     }
 
     /// Whether the algorithm is post-quantum: ML-DSA, or X-Wing with ML-DSA-44.
-    pub(crate) fn is_post_quantum(self) -> bool {
+    pub fn is_post_quantum(self) -> bool {
         !matches!(self, Algorithm::Ed25519 | Algorithm::X25519)
     }
 
@@ -87,7 +100,6 @@ impl Algorithm {
 
     /// The base32 value of the parameter character of the post-quantum header: `2`, `3`, `5`
     /// or `W`.
-    #[cfg(test)]
     fn param(self) -> Option<u8> {
         match self {
             Algorithm::MlDsa44 => Some(26),
@@ -137,9 +149,40 @@ impl Algorithm {
     }
 }
 
+impl fmt::Display for Algorithm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl FromStr for Algorithm {
+    type Err = Error;
+
+    /// Parses Go nkeys' name of an algorithm, exactly: `ed25519`, `x25519`, `ml-dsa-44`,
+    /// `ml-dsa-65`, `ml-dsa-87` or `xwing-ml-dsa-44`. Any other name is refused with
+    /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm).
+    fn from_str(s: &str) -> Result<Algorithm> {
+        const ALL: [Algorithm; 6] = [
+            Algorithm::Ed25519,
+            Algorithm::X25519,
+            Algorithm::MlDsa44,
+            Algorithm::MlDsa65,
+            Algorithm::MlDsa87,
+            Algorithm::XWingMlDsa44,
+        ];
+        ALL.iter()
+            .copied()
+            .find(|a| a.name() == s)
+            .ok_or_else(|| err!(InvalidAlgorithm, "not a known algorithm name"))
+    }
+}
+
 /// What an encoded key holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum KeyKind {
+///
+/// The type is `#[non_exhaustive]`: code matching on it needs a wildcard arm.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KeyKind {
     /// A seed, from which the key pair is derived: `S` and the role letter.
     Seed,
     /// A full public key.
@@ -149,6 +192,24 @@ pub(crate) enum KeyKind {
     Id,
     /// A private key, `P…`, which carries no role.
     PrivateKey,
+}
+
+impl KeyKind {
+    /// Go nkeys' name of the kind: `seed`, `public`, `id` or `private`.
+    pub fn name(self) -> &'static str {
+        match self {
+            KeyKind::Seed => "seed",
+            KeyKind::PublicKey => "public",
+            KeyKind::Id => "id",
+            KeyKind::PrivateKey => "private",
+        }
+    }
+}
+
+impl fmt::Display for KeyKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -253,14 +314,61 @@ impl PqError {
 // ---------------------------------------------------------------------------------------------
 // Decoding
 
-/// A decoded key string. The payload is wiped when dropped, since it may be a seed or a private
-/// key.
-pub(crate) struct DecodedKey {
+/// A decoded key string of any kind and algorithm: what [`decode_key`](crate::decode_key)
+/// returns.
+///
+/// The payload is wiped when dropped, since it may be a seed or a private key. `Debug` shows the
+/// kind, role and algorithm, not the payload.
+pub struct DecodedKey {
     pub(crate) kind: KeyKind,
     /// `None` for a private key.
     pub(crate) role: Option<KeyPairType>,
     pub(crate) alg: Algorithm,
     pub(crate) payload: Zeroizing<Vec<u8>>,
+}
+
+impl DecodedKey {
+    /// What the string holds: a seed, a full public key, a post-quantum ID or a private key.
+    pub fn kind(&self) -> KeyKind {
+        self.kind
+    }
+
+    /// The role, or `None` for a private key, which carries none.
+    pub fn role(&self) -> Option<KeyPairType> {
+        self.role.clone()
+    }
+
+    /// The algorithm.
+    pub fn algorithm(&self) -> Algorithm {
+        self.alg
+    }
+
+    /// The payload: the 32-byte seed; the raw public key; the digest of a post-quantum ID (32,
+    /// 48 or 64 bytes); or the private key (an Ed25519 seed followed by its public key, else
+    /// the 32-byte seed). It is secret for a seed and a private key.
+    pub fn payload(&self) -> &[u8] {
+        &self.payload
+    }
+
+    /// Whether the string can be used as a key ID: a post-quantum ID, or an Ed25519 or X25519
+    /// public key, which is its own ID. Go nkeys' `Info.IsID`.
+    pub fn is_id(&self) -> bool {
+        match self.kind {
+            KeyKind::Id => true,
+            KeyKind::PublicKey => !self.alg.is_post_quantum(),
+            _ => false,
+        }
+    }
+}
+
+impl fmt::Debug for DecodedKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DecodedKey")
+            .field("kind", &self.kind)
+            .field("role", &self.role)
+            .field("alg", &self.alg)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Decodes any key string, strictly: canonical base32 (no whitespace, upper case only, zero
@@ -397,11 +505,10 @@ fn finish(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Encoding, for the tests
+// Encoding
 
 /// The header of a public key (`is_id` false), an ID (`is_id` true) or, with `prefix` the
 /// private-key prefix byte, a private key.
-#[cfg(test)]
 fn key_header(prefix: u8, alg: Algorithm, is_id: bool) -> ([u8; 3], usize) {
     match alg.param() {
         None => ([prefix, 0, 0], 1),
@@ -415,7 +522,6 @@ fn key_header(prefix: u8, alg: Algorithm, is_id: bool) -> ([u8; 3], usize) {
 }
 
 /// The header of a seed of the given role.
-#[cfg(test)]
 fn seed_header(role: &KeyPairType, alg: Algorithm) -> ([u8; 4], usize) {
     let p = codec::prefix_byte(role);
     let b0 = codec::PREFIX_BYTE_SEED | (p >> 5);
@@ -431,7 +537,6 @@ fn seed_header(role: &KeyPairType, alg: Algorithm) -> ([u8; 4], usize) {
 }
 
 /// Base32 of `header || payload || CRC`, as ASCII bytes in a buffer wiped when dropped.
-#[cfg(test)]
 fn frame(header: &[u8], payload: &[u8]) -> Zeroizing<Vec<u8>> {
     let mut raw = Zeroizing::new(Vec::with_capacity(header.len() + payload.len() + 2));
     raw.extend_from_slice(header);
@@ -441,6 +546,106 @@ fn frame(header: &[u8], payload: &[u8]) -> Zeroizing<Vec<u8>> {
     let mut out = Zeroizing::new(vec![0u8; (raw.len() * 8).div_ceil(5)]);
     codec::b32_encode(&raw, &mut out);
     out
+}
+
+fn check(
+    kind: KeyKind,
+    role: Option<&KeyPairType>,
+    alg: Algorithm,
+    payload: &[u8],
+) -> core::result::Result<(), PqError> {
+    if let Some(role) = role {
+        if !alg.allows_role(role) {
+            return Err(PqError::RoleAlg);
+        }
+    }
+    match expected_len(kind, alg) {
+        Some(n) if n == payload.len() => Ok(()),
+        _ => Err(PqError::Length),
+    }
+}
+
+/// Encodes a seed. The output holds the seed; it is wiped when dropped.
+pub(crate) fn encode_seed(
+    role: &KeyPairType,
+    alg: Algorithm,
+    seed: &[u8],
+) -> core::result::Result<Zeroizing<Vec<u8>>, PqError> {
+    check(KeyKind::Seed, Some(role), alg, seed)?;
+    let (header, n) = seed_header(role, alg);
+    Ok(frame(&header[..n], seed))
+}
+
+/// Encodes a full public key.
+pub(crate) fn encode_public_key(
+    role: &KeyPairType,
+    alg: Algorithm,
+    key: &[u8],
+) -> core::result::Result<String, PqError> {
+    check(KeyKind::PublicKey, Some(role), alg, key)?;
+    let (header, n) = key_header(codec::prefix_byte(role), alg, false);
+    Ok(ascii(&frame(&header[..n], key)))
+}
+
+/// Encodes the ID of a post-quantum public key from its digest.
+#[cfg(feature = "pq")]
+fn encode_id(
+    role: &KeyPairType,
+    alg: Algorithm,
+    digest: &[u8],
+) -> core::result::Result<String, PqError> {
+    check(KeyKind::Id, Some(role), alg, digest)?;
+    let (header, n) = key_header(codec::prefix_byte(role), alg, true);
+    Ok(ascii(&frame(&header[..n], digest)))
+}
+
+/// The digest of a post-quantum ID: the hash of the public-key header (ID bit clear) and the raw
+/// public key, with SHA-256 for ML-DSA-44 and X-Wing, SHA-384 for ML-DSA-65 and SHA-512 for
+/// ML-DSA-87. `None` for a classical algorithm.
+#[cfg(feature = "pq")]
+pub(crate) fn id_digest(role: &KeyPairType, alg: Algorithm, raw_public: &[u8]) -> Option<Vec<u8>> {
+    let (header, n) = key_header(codec::prefix_byte(role), alg, false);
+    let header = &header[..n];
+    match alg {
+        Algorithm::MlDsa44 | Algorithm::XWingMlDsa44 => Some(
+            Sha256::new()
+                .chain_update(header)
+                .chain_update(raw_public)
+                .finalize()
+                .to_vec(),
+        ),
+        Algorithm::MlDsa65 => Some(
+            Sha384::new()
+                .chain_update(header)
+                .chain_update(raw_public)
+                .finalize()
+                .to_vec(),
+        ),
+        Algorithm::MlDsa87 => Some(
+            Sha512::new()
+                .chain_update(header)
+                .chain_update(raw_public)
+                .finalize()
+                .to_vec(),
+        ),
+        Algorithm::Ed25519 | Algorithm::X25519 => None,
+    }
+}
+
+/// The ID string of a public key whose role, algorithm and length are already valid: the public
+/// key itself for a classical algorithm, else the hash ID.
+#[cfg(feature = "pq")]
+pub(crate) fn id_of(role: &KeyPairType, alg: Algorithm, raw_public: &[u8]) -> String {
+    let encoded = match id_digest(role, alg, raw_public) {
+        None => encode_public_key(role, alg, raw_public),
+        Some(digest) => encode_id(role, alg, &digest),
+    };
+    encoded.expect("the caller passes a valid role, algorithm and public key length")
+}
+
+fn ascii(bytes: &[u8]) -> String {
+    // The base32 encoder writes only `A-Z2-7`.
+    bytes.iter().map(|&b| char::from(b)).collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -490,9 +695,8 @@ mod tests {
             (KeyPairType::User, Algorithm::Ed25519, "SUA"),
             (KeyPairType::Curve, Algorithm::X25519, "SXA"),
         ] {
-            let (header, h) = seed_header(&role, alg);
-            let s = frame(&header[..h], &seed);
-            assert!(s.starts_with(start.as_bytes()), "{alg:?}");
+            let s = encode_seed(&role, alg, &seed).unwrap();
+            assert!(s.starts_with(start.as_bytes()), "{alg}");
             let d = decode(&s).unwrap();
             assert_eq!(d.kind, KeyKind::Seed);
             assert_eq!(d.role, Some(role));
@@ -502,9 +706,16 @@ mod tests {
     }
 
     #[test]
-    fn a_short_payload_is_a_length_error() {
+    fn every_payload_length_is_checked_both_ways() {
         for alg in [Algorithm::MlDsa44, Algorithm::MlDsa65, Algorithm::MlDsa87] {
             let n = alg.public_key_len();
+            for len in [0, n - 1, n + 1] {
+                let key = vec![0u8; len];
+                assert_eq!(
+                    encode_public_key(&KeyPairType::User, alg, &key).unwrap_err(),
+                    PqError::Length
+                );
+            }
             // A body one byte short decodes to a length error, not a panic.
             let (header, h) = key_header(codec::prefix_byte(&KeyPairType::User), alg, false);
             let short = frame(&header[..h], &vec![0u8; n - 1]);
@@ -514,10 +725,14 @@ mod tests {
 
     #[test]
     fn role_and_algorithm_must_go_together() {
-        // A curve seed with an ML-DSA parameter, framed by hand.
-        let (header, h) = seed_header(&KeyPairType::Curve, Algorithm::MlDsa44);
-        let s = frame(&header[..h], &[0u8; 32]);
-        assert_eq!(decode(&s).err(), Some(PqError::RoleAlg));
+        assert_eq!(
+            encode_seed(&KeyPairType::Curve, Algorithm::MlDsa44, &[0; 32]).unwrap_err(),
+            PqError::RoleAlg
+        );
+        assert_eq!(
+            encode_seed(&KeyPairType::User, Algorithm::XWingMlDsa44, &[0; 32]).unwrap_err(),
+            PqError::RoleAlg
+        );
         // A user header with the X-Wing parameter, framed by hand.
         let (header, h) = key_header(
             codec::prefix_byte(&KeyPairType::User),

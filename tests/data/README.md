@@ -2,6 +2,7 @@
 
 - [The nkeys spec's conformance vectors](#the-nkeys-specs-conformance-vectors): `nkeys-vectors.json`
 - [Go nkeys' vectors](#go-nkeys-vectors): `go-vectors.json`
+- [Go nkeys' post-quantum vectors](#go-nkeys-post-quantum-vectors): `go-pq-vectors.json`
 - [Ed25519 edge vectors](#ed25519-edge-vectors): `ed25519/`
 
 ## The nkeys spec's conformance vectors
@@ -161,6 +162,32 @@ drift job can record a Go release that refuses low-order peers, the generator ha
 the signatures of the release that does (they take an algorithm too in nats-io/nkeys#101, which
 targets v0.5.0; inferred from the pull request, not compiled here). Then `low-order-peer` comes out
 of `DELIBERATE_PEERS` in `tests/go_vectors.rs`, which checks that Go refuses those peers.
+
+## Go nkeys' post-quantum vectors
+
+`go-pq-vectors.json` is a byte-for-byte copy of `testvectors/nkeys_pq_vectors.json` of Go nkeys'
+post-quantum pull request, [nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101), which
+targets Go nkeys v0.5.0. It is not edited here; a newer version replaces it whole, and a Go nkeys
+release tag replaces the pull-request commit below when one has the file.
+
+| | |
+|---|---|
+| File | `go-pq-vectors.json` |
+| Source | `testvectors/nkeys_pq_vectors.json` of nats-io/nkeys at `805a40c6a2931baaf26b7c6cb4abdde4a6340c19` (Go module version `v0.4.19-0.20261208071932-805a40c6a293`) |
+| `version` | 0.5.0 |
+| sha256 | `036ec1521bc3b72c5ccbc83d9b5ffdf630e3d254951d5e4f9d137d81b5ffaf2f` |
+| Licence | Apache License, Version 2.0, Copyright The NATS Authors |
+
+It holds ten key vectors (Ed25519, ML-DSA-44 of every signing role, ML-DSA-65, ML-DSA-87, X25519 and
+X-Wing with ML-DSA-44), each with its raw seed, seed, raw public key, public key, ID and private
+key, and for the signing keys a deterministic signature of one message with the empty context; four
+deterministic ML-DSA signatures under the four NATS contexts (`context_vectors`); a two-party xkv2
+and a two-party xkv1 decryption (`xkey_vectors`); and eleven invalid inputs. `tests/pq_vectors.rs`
+runs the signing keys, signatures, contexts and invalid inputs under the `pq` feature, and checks
+that `KeyPair` refuses the curve keys; the crate has no X-Wing keys, so the xkv2 and xkv1
+decryptions are not run. The test `vendored_file_matches_its_provenance_note` fails if the file's
+sha256 is not the one above. The PEM encodings in the file are not tested: the crate has no PEM
+functions.
 
 ## Ed25519 edge vectors
 
