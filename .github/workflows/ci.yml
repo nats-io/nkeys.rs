@@ -28,6 +28,21 @@ jobs:
       - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
       - run: cargo +${{ matrix.toolchain }} test --locked
       - run: cargo +${{ matrix.toolchain }} test --locked --features xkeys
+      - run: cargo +${{ matrix.toolchain }} test --locked --features pq
+      # xkeys-pq needs 1.87 (ctutils past RUSTSEC-2026-0385, through x-wing); stable here, and
+      # 1.87 in the msrv-xkeys-pq job.
+      - if: matrix.toolchain == 'stable'
+        run: cargo +stable test --locked --features xkeys-pq
+
+  msrv-xkeys-pq:
+    # The minimum Rust version of the xkeys-pq feature, 1.87, which is above the crate's 1.85.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.87.0 --profile minimal
+      - run: cargo +1.87.0 test --locked --features xkeys-pq
 
   aws-lc:
     # The aws-lc signing backend: aws-lc-rs on AWS-LC's default build (aws-lc) on every OS, and
@@ -49,6 +64,9 @@ jobs:
       - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
       - run: cargo +${{ matrix.toolchain }} test --locked --features aws-lc
       - run: cargo +${{ matrix.toolchain }} test --locked --features xkeys,aws-lc
+      # xkeys-pq needs 1.87, so its aws-lc test runs on stable only.
+      - if: matrix.toolchain == 'stable'
+        run: cargo +stable test --locked --features xkeys-pq,aws-lc
       - if: runner.os != 'Windows'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -78,6 +96,9 @@ jobs:
       - run: cargo +stable clippy --all-targets --locked -- -D warnings
       - run: cargo +stable clippy --all-targets --locked --features xkeys -- -D warnings
       - run: cargo +stable clippy --all-targets --locked --features xkeys,aws-lc -- -D warnings
+      - run: cargo +stable clippy --all-targets --locked --features pq -- -D warnings
+      - run: cargo +stable clippy --all-targets --locked --features xkeys-pq -- -D warnings
+      - run: cargo +stable clippy --all-targets --locked --features xkeys-pq,aws-lc -- -D warnings
       # Any crate in a dependent's tree can turn on ed25519-dalek's legacy_compatibility, which
       # relaxes its check of a signature's S; verify must still refuse a non-canonical S.
       - name: Test with ed25519-dalek's legacy_compatibility on
@@ -85,6 +106,7 @@ jobs:
           cargo +stable test --locked --features ed25519-dalek/legacy_compatibility
           cargo +stable test --locked --features xkeys,ed25519-dalek/legacy_compatibility
           cargo +stable test --locked --features xkeys,aws-lc,ed25519-dalek/legacy_compatibility
+          cargo +stable test --locked --features xkeys-pq,ed25519-dalek/legacy_compatibility
       - run: cargo +nightly fmt --check
       - run: cargo +stable doc --no-deps --locked --features xkeys
         env:
@@ -93,6 +115,12 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
       - run: cargo +stable doc --no-deps --locked --features xkeys,aws-lc
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo +stable doc --no-deps --locked --features pq
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo +stable doc --no-deps --locked --features xkeys-pq
         env:
           RUSTDOCFLAGS: -D warnings
 
@@ -105,6 +133,10 @@ jobs:
         # OS RNG; wasm32-wasip2 builds with them. aws-lc-rs is not built for wasm32: with the
         # aws-lc or fips feature, ed25519-dalek still signs there.
         target: [wasm32-unknown-unknown, wasm32-wasip2]
+    env:
+      # Code compiled out on wasm32-unknown-unknown (key generation, seal) can leave unused items
+      # behind; deny warnings so that such leftovers fail here.
+      RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +145,9 @@ jobs:
       - run: cargo +stable build --locked --target ${{ matrix.target }}
       - run: cargo +stable build --locked --target ${{ matrix.target }} --features xkeys
       - run: cargo +stable build --locked --target ${{ matrix.target }} --features xkeys,aws-lc,fips
+      - run: cargo +stable build --locked --target ${{ matrix.target }} --features pq
+      - run: cargo +stable build --locked --target ${{ matrix.target }} --features xkeys,pq
+      - run: cargo +stable build --locked --target ${{ matrix.target }} --features xkeys-pq,aws-lc,fips
 
   no-dev-deps:
     # The wasmCloud `nkeys` dev-dependency turns on features of its own in shared dependencies,
@@ -126,16 +161,19 @@ jobs:
       - run: cargo +nightly check -Z avoid-dev-deps --locked
       - run: cargo +nightly check -Z avoid-dev-deps --locked --features xkeys
       - run: cargo +nightly check -Z avoid-dev-deps --locked --features xkeys,aws-lc
+      - run: cargo +nightly check -Z avoid-dev-deps --locked --features pq
+      - run: cargo +nightly check -Z avoid-dev-deps --locked --features xkeys-pq
 
   deny:
-    # cargo-deny without dev-dependencies, three times: the default features with no advisory
-    # exception, xkeys with the one documented exception (deny-xkeys.toml), and the aws-lc and
-    # fips backends with no exception and AWS-LC's licences (deny-aws-lc.toml).
+    # cargo-deny without dev-dependencies, four times: the default features with no ignored
+    # RUSTSEC id, xkeys with the one documented exception (deny-xkeys.toml), the aws-lc and
+    # fips backends with no exception and AWS-LC's licences (deny-aws-lc.toml), and pq and
+    # xkeys-pq with xkeys' exception (deny-pq.toml).
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        config: [deny.toml, deny-xkeys.toml, deny-aws-lc.toml]
+        config: [deny.toml, deny-xkeys.toml, deny-aws-lc.toml, deny-pq.toml]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -606,7 +606,8 @@ wasm32-unknown-unknown, which has none; so do ML-DSA's hedged `sign` and `sign_w
 (`pq`), which fail with `SignatureError` there (use `mldsa::KeyPair::sign_with_randomness`, and
 `XKey::seal_with_randomness` for xkv2). There, build key pairs with `KeyPair::new_from_raw` or
 `XKey::new_from_raw` from randomness you supply, and seal with `XKey::seal_with_nonce`. The crate
-builds for wasm32-unknown-unknown and wasm32-wasip2 with each of its features. On
+builds for wasm32-unknown-unknown and wasm32-wasip2 with each of its features (CI builds the
+default, `xkeys`, `xkeys,aws-lc,fips`, `pq`, `xkeys,pq` and `xkeys-pq,aws-lc,fips`). On
 wasm32-unknown-unknown, `read_key_file` is left out too; `parse_key_file` and the credentials
 parsers, which take the contents, are there.
 
@@ -698,8 +699,10 @@ cargo +nightly fuzz run decode_public_key   # also decode_seed, creds, open, rou
 CI runs the tests with each signing backend: ed25519-dalek, `aws-lc` and `fips`, each with and
 without `xkeys` (`fips` on Linux and macOS only). It also checks the crate without
 dev-dependencies, and runs cargo-deny on the default features (`deny.toml`, no advisory
-exception), on `xkeys` (`deny-xkeys.toml`, the one exception above), and on `aws-lc` and `fips`
-(`deny-aws-lc.toml`, no exception, with AWS-LC's licences).
+exception), on `xkeys` (`deny-xkeys.toml`, the one exception above), on `aws-lc` and `fips`
+(`deny-aws-lc.toml`, no exception, with AWS-LC's licences), and on `pq` and `xkeys-pq`
+(`deny-pq.toml`, the `xkeys` exception). It tests `pq` on 1.85 and stable, and `xkeys-pq` on 1.87
+and stable, also with `aws-lc`.
 
 ## The verified core
 
