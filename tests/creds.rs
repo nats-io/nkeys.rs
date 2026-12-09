@@ -541,3 +541,33 @@ fn go_nkeys_reading_comes_before_the_jwt_package() {
         );
     }
 }
+
+/// Post-quantum seeds, in the format Go nkeys v0.5 writes by default (Go's ML-DSA-44 user,
+/// ML-DSA-87 operator and X-Wing curve vector seeds), are never handed out as a JWT, in every
+/// build: the guard does not need the `pq` feature. A JWT block holding one, a file that is one,
+/// and a JWT block with one on a line of its own are all refused as a seed.
+#[test]
+fn post_quantum_seeds_are_never_a_jwt_in_any_build() {
+    const PQ_SEEDS: [&str; 3] = [
+        "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2",
+        "SOPQ5ADAMFRGGZDFMZTWQ2LKNNWG23TPOBYXE43UOV3HO6DZPJ5XY7L6P4X2W",
+        "SXPQWAEAQGBIHBEFQ2DYRCMKROGI3DUPSCIZFE4USWLJPGEZTKNZZHM6T6A26",
+    ];
+    for seed in PQ_SEEDS {
+        for contents in [
+            format!("-----BEGIN NATS USER JWT-----\n{seed}\n------END NATS USER JWT------\n"),
+            format!("{seed}\n"),
+            seed.to_owned(),
+        ] {
+            for contents in [contents.clone(), crlf(&contents)] {
+                let err = parse_decorated_jwt(&contents).unwrap_err();
+                assert_eq!(err.kind(), ErrorKind::InvalidPayload, "{contents:?}");
+                assert!(err.to_string().contains("seed"), "{err}");
+            }
+        }
+    }
+    // A string of the same shape that is not a seed (its CRC is wrong) is not taken for one, so a
+    // single token of JWT characters is still handed out, as Go does.
+    let not_a_seed = "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KRA";
+    assert_eq!(parse_decorated_jwt(not_a_seed).unwrap(), not_a_seed);
+}

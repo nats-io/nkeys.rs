@@ -90,7 +90,14 @@ impl XKey {
     ///
     /// Only the canonical encoding of an `X` key is accepted. Refuses an Ed25519 public key
     /// with [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType).
+    ///
+    /// A valid X-Wing curve key (Go nkeys v0.5's `XPQW…`) is refused with
+    /// [`PostQuantumNotEnabled`](crate::error::ErrorKind::PostQuantumNotEnabled), and any other
+    /// post-quantum string with `IncorrectKeyType`, rather than as a malformed key.
     pub fn from_public_key(source: &str) -> Result<Self> {
+        if let Some(e) = crate::post_quantum_refusal(source, crate::PqTaker::CurvePublicKey) {
+            return Err(e);
+        }
         let mut key = [0u8; 32];
         codec::decode_curve_public_key(source.as_bytes(), &mut key)
             .map_err(|e| crate::public_key_error(e, source.len()))?;
@@ -105,7 +112,14 @@ impl XKey {
     /// Only the canonical encoding is accepted. Refuses an Ed25519 seed (`SU…`, `SA…` and the
     /// like) with [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType): use
     /// [`KeyPair::from_seed`](crate::KeyPair::from_seed) for those.
+    ///
+    /// A valid X-Wing curve seed (`SXPQW…`) is refused with
+    /// [`PostQuantumNotEnabled`](crate::error::ErrorKind::PostQuantumNotEnabled), and an ML-DSA
+    /// seed with `IncorrectKeyType`.
     pub fn from_seed(source: &str) -> Result<Self> {
+        if let Some(e) = crate::post_quantum_refusal(source, crate::PqTaker::CurveSeed) {
+            return Err(e);
+        }
         let mut raw = Zeroizing::new([0u8; codec::RAW_SEED_LEN]);
         codec::decode_curve_seed(source.as_bytes(), &mut raw)
             .map_err(|e| crate::seed_error(e, source.len()))?;

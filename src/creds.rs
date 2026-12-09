@@ -129,14 +129,30 @@ fn is_decorated_value(line: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'='))
 }
 
-/// Whether `value` decodes as an nkey seed of any role. Decodes into a buffer that is wiped.
-fn is_seed(value: &str) -> bool {
+/// Whether `value` decodes as a classical (Ed25519 or X25519) nkey seed of any role. Decodes
+/// into a buffer that is wiped.
+fn is_classical_seed(value: &str) -> bool {
     let mut raw = Zeroizing::new([0u8; codec::RAW_SEED_LEN]);
     codec::decode_seed(value.as_bytes(), &mut raw).is_ok()
 }
 
+/// Whether `value` decodes as a post-quantum seed (`S<Role>PQ<Param>…`, 61 characters, as Go
+/// nkeys v0.5 writes by default). This version uses no post-quantum key, but it recognises their
+/// seeds. The decoded payload is wiped.
+fn is_pq_seed(value: &str) -> bool {
+    crate::pqcodec::looks_like_pq_seed(value)
+        && crate::pqcodec::decode(value.as_bytes())
+            .is_ok_and(|d| d.kind == crate::pqcodec::KeyKind::Seed)
+}
+
+/// Whether `value` is an nkey seed in any format this crate knows: what a credentials file's JWT
+/// must never be.
+fn is_seed(value: &str) -> bool {
+    is_classical_seed(value) || is_pq_seed(value)
+}
+
 /// A value that can be handed out as a JWT: a single decorated-value token that is not a seed,
-/// and has no line that is one.
+/// and has no line that is one. Post-quantum seeds count.
 fn is_usable_jwt(value: &str) -> bool {
     is_decorated_value(value) && !value.split('\n').any(|line| is_seed(line.trim()))
 }
@@ -151,11 +167,12 @@ fn is_usable_jwt(value: &str) -> bool {
 /// the JWT itself, trimmed, as in Go, but only if it is a single token of the characters of a
 /// JWT.
 ///
-/// Never returns a seed, nor text that holds one. A file where no reading gives a usable JWT is
-/// refused with [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload): a file whose first
-/// block is a seed in every reading (a file with no JWT, or with its seed first), and a file
-/// with no block that is not a single JWT-like token (a key file, or a file with a seed line in
-/// it). The JWT is not checked further.
+/// Never returns a seed, nor text that holds one; a post-quantum seed counts. A file where no
+/// reading gives a usable JWT is refused with
+/// [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload): a file whose first block is a seed
+/// in every reading (a file with no JWT, or with its seed first), and a file with no block that is
+/// not a single JWT-like token (a key file, or a file with a seed line in it). The JWT is not
+/// checked further.
 ///
 /// ```
 /// let creds = "-----BEGIN NATS USER JWT-----\neyJ0eXAi.eyJqdGki.c_XQT04w\n------END NATS USER JWT------\n";
@@ -203,6 +220,10 @@ pub fn parse_decorated_jwt(contents: &str) -> Result<&str> {
 /// case), the error of [`KeyPair::from_seed`] if it starts so but does not parse, and
 /// [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload) if the file has no candidate at
 /// all.
+///
+/// A post-quantum seed (`SUPQ2…` and the like, as Go nkeys v0.5 writes by default) is refused
+/// with [`PostQuantumNotEnabled`](crate::error::ErrorKind::PostQuantumNotEnabled), from
+/// [`KeyPair::from_seed`].
 pub fn parse_decorated_nkey(contents: &str) -> Result<KeyPair> {
     parse_seed(contents, |_| true)
 }
@@ -224,6 +245,8 @@ pub fn parse_decorated_nkey(contents: &str) -> Result<KeyPair> {
 /// assert_eq!(user.key_pair_type(), nats_nkeys::KeyPairType::User);
 /// # Ok::<(), nats_nkeys::error::Error>(())
 /// ```
+///
+/// A post-quantum seed is refused as [`parse_decorated_nkey`] refuses it.
 pub fn parse_decorated_user_nkey(contents: &str) -> Result<KeyPair> {
     parse_seed(contents, |kp| kp.key_pair_type() == KeyPairType::User)
 }
@@ -292,7 +315,16 @@ fn not_a_creds_seed() -> Error {
 
 /// Whether `line` is an nkey: a seed or a public key of any role, curve keys included.
 fn is_nkey(line: &str) -> bool {
-    is_seed(line) || crate::from_public_key(line).is_ok()
+    is_seed(line) || crate::from_public_key(line).is_ok() || is_pq_public_key(line)
+}
+
+/// Whether `line` is a full post-quantum public key of any role whose key material parses.
+fn is_pq_public_key(line: &str) -> bool {
+    crate::pqcodec::looks_like_pq_public_key_or_id(line)
+        && crate::pqcodec::decode(line.as_bytes()).is_ok_and(|d| {
+            d.kind == crate::pqcodec::KeyKind::PublicKey
+                && crate::pqcodec::pq_public_key_is_valid(d.alg, &d.payload)
+        })
 }
 
 fn no_key_found() -> Error {
@@ -311,6 +343,11 @@ fn no_key_found() -> Error {
 /// let user = nats_nkeys::KeyPair::from_seed(seed)?;
 /// # Ok::<(), nats_nkeys::error::Error>(())
 /// ```
+///
+/// Post-quantum seeds and full public keys count as nkeys too, so the line returned can be up to
+/// 4,156 characters. This version then refuses such a key in [`KeyPair::from_seed`] or
+/// [`KeyPair::from_public_key`] with
+/// [`PostQuantumNotEnabled`](crate::error::ErrorKind::PostQuantumNotEnabled), which says why.
 pub fn parse_key_file(contents: &str) -> Result<&str> {
     contents
         .split('\n')

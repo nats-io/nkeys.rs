@@ -46,8 +46,9 @@ pub enum ErrorKind {
     ChecksumFailure,
     /// An encoded key is not the canonical encoding of any key.
     CodecFailure,
-    /// The key is of the wrong type for the operation: a curve key where an Ed25519 key is
-    /// needed, a key pair without a seed asked for its seed, or a key of an unexpected role.
+    /// The key is of the wrong type for the operation: a curve key where a signing key is
+    /// needed, or the reverse; a post-quantum key ID or private key where a public key is
+    /// needed; a key pair without a seed asked for its seed; or a key of an unexpected role.
     IncorrectKeyType,
     /// A payload is not valid, or failed to decrypt.
     InvalidPayload,
@@ -57,6 +58,13 @@ pub enum ErrorKind {
     /// X25519 shared secret with this key: the check of RFC 7748 section 6.1, which every
     /// low-order point fails and no key made from a seed does.
     InvalidPeerKey,
+    /// A valid post-quantum key string, in the format of Go nkeys v0.5, given to a build of the
+    /// crate without the feature it needs: `pq` for an ML-DSA key, `xkeys-pq` for an X-Wing curve
+    /// key. [`is_post_quantum_key`](crate::is_post_quantum_key) tells such strings apart.
+    PostQuantumNotEnabled,
+    /// The algorithm is not one a key of this role may have: a post-quantum string whose header
+    /// names ML-DSA with the curve role, or X-Wing with a signing role.
+    InvalidAlgorithm,
 }
 
 /// Builds an [`Error`](crate::error::Error) of the given [`ErrorKind`](crate::error::ErrorKind)
@@ -93,6 +101,8 @@ impl ErrorKind {
             ErrorKind::InvalidPayload => "Invalid payload",
             ErrorKind::InvalidSignatureLength => "Invalid signature length",
             ErrorKind::InvalidPeerKey => "Invalid peer key",
+            ErrorKind::PostQuantumNotEnabled => "Post-quantum key not supported by this build",
+            ErrorKind::InvalidAlgorithm => "Invalid algorithm",
         }
     }
 }

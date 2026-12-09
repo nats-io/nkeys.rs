@@ -43,6 +43,17 @@ CRC-16. A seed is 58 characters, `S` and the role letter, then the seed and a CR
 A `KeyPair` holds Ed25519 keys only. It refuses a curve seed or public key rather than reading it
 as an Ed25519 key.
 
+**Post-quantum key strings.** Go nkeys v0.5
+([nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101)) generates post-quantum keys by
+default: ML-DSA seeds such as `SUPQ2…` (61 characters), public keys such as `UPQ2…` (2,108 to
+4,156) and X-Wing curve keys such as `XPQW…`. This version of the crate uses no post-quantum key,
+but it recognises their strings: `is_post_quantum_key` tells them apart, `parse_key_file` finds
+them, and `parse_decorated_jwt` never hands out a post-quantum seed as the JWT.
+`KeyPair::from_seed`, `KeyPair::from_public_key`, `XKey::from_seed` and `XKey::from_public_key`
+refuse a valid one with
+`ErrorKind::PostQuantumNotEnabled` (or `IncorrectKeyType` when it is the wrong kind of key for
+them), rather than as a malformed key.
+
 ## Strict parsing
 
 Only the one canonical string of each key is accepted. These are refused, where Go nkeys accepts
@@ -481,6 +492,11 @@ cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summa
   parse on which the two disagree in a known class.
 - **Ed25519 edge vectors** from ed25519-speccheck and Wycheproof, with Go's verdicts: the crate
   gives Go nkeys' verdict on every case.
+- **Post-quantum key strings** (`tests/post_quantum_strings.rs`): recognised by
+  `is_post_quantum_key`, found in key files, and refused with `PostQuantumNotEnabled` (or
+  `IncorrectKeyType` for the wrong kind of key), from strings built by an encoder of the test's
+  own and checked against a Go vector seed; `tests/creds.rs` checks that no post-quantum seed is
+  handed out as a JWT.
 - **Fuzzing** (`fuzz/`, with cargo-fuzz on nightly): key and seed parsing, the credentials
   parsers, `open`, and round trips.
 

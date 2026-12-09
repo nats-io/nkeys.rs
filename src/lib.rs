@@ -53,7 +53,8 @@
 //! checksum. A seed is 58 characters starting with `S` and the role letter. The roles are
 //! **O** operator, **A** account, **U** user, **N** server and **C** cluster, all Ed25519, and
 //! **X**, a curve (X25519) key used to seal payloads, which a [`KeyPair`] never holds. A private
-//! key is encoded with **P**.
+//! key is encoded with **P**. The post-quantum keys of Go nkeys v0.5 are longer; see
+//! "Post-quantum key strings" below.
 //!
 //! Only the one canonical string of each key is accepted. Lower case, padding, a line ending,
 //! a wrong length, non-zero unused bits and stray low bits in the prefix or role are refused,
@@ -92,6 +93,19 @@
 //! and seals and opens payloads in the xkv1 format of Go nkeys' `Seal` and `Open`, with
 //! crypto_box's `SalsaBox`. The feature is off by default.
 //!
+//! ## Post-quantum key strings
+//!
+//! Go nkeys v0.5 ([nats-io/nkeys#101]) generates post-quantum keys by default: ML-DSA seeds such
+//! as `SUPQ2…` (61 characters), public keys such as `UPQ2…` (2,108 to 4,156) and X-Wing curve
+//! keys such as `XPQW…`. This version of the crate uses no post-quantum key, but it recognises
+//! their strings: [`is_post_quantum_key`] tells them apart, [`parse_key_file`] finds them, and
+//! [`parse_decorated_jwt`] never hands out a post-quantum seed as a JWT. [`KeyPair::from_seed`],
+//! [`KeyPair::from_public_key`], `XKey::from_seed` and `XKey::from_public_key` refuse a valid
+//! one with [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), or with
+//! `IncorrectKeyType` when it is the wrong kind of key for them, rather than as a malformed key.
+//!
+//! [nats-io/nkeys#101]: https://github.com/nats-io/nkeys/pull/101
+//!
 //! ## Features and targets
 //!
 //! Key generation ([`KeyPair::new`], [`KeyPair::new_user`] and the like, and `XKey::new`) and
@@ -117,6 +131,9 @@ mod codec;
 mod creds;
 pub mod ed25519;
 pub mod error;
+// The decoding of post-quantum key strings, for their recognition (see "Post-quantum key
+// strings" in the crate documentation).
+mod pqcodec;
 mod secret;
 #[cfg(test)]
 mod vectors;
@@ -255,7 +272,14 @@ impl KeyPair {
     /// and no line ending. Refuses a curve seed (`SX…`) with
     /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType): use `XKey::from_seed` under the
     /// `xkeys` feature.
+    ///
+    /// A valid post-quantum seed (Go nkeys v0.5's ML-DSA format, `SUPQ2…` and the like) is
+    /// refused with [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), not as a
+    /// malformed seed; an X-Wing curve seed (`SXPQW…`) with `IncorrectKeyType`.
     pub fn from_seed(source: &str) -> Result<KeyPair> {
+        if let Some(e) = post_quantum_refusal(source, PqTaker::SigningSeed) {
+            return Err(e);
+        }
         ed25519::KeyPair::from_seed(source).map(KeyPair::Ed25519)
     }
 
@@ -265,7 +289,14 @@ impl KeyPair {
     /// Only the canonical encoding is accepted. Refuses a curve key (`X…`) with
     /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType), and an Ed25519 key that is
     /// small-order or not a curve point with [`VerifyError`](error::ErrorKind::VerifyError).
+    ///
+    /// A valid full post-quantum public key (`UPQ2…` and the like) is refused with
+    /// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), and a post-quantum ID,
+    /// private key or X-Wing curve key with `IncorrectKeyType`.
     pub fn from_public_key(source: &str) -> Result<KeyPair> {
+        if let Some(e) = post_quantum_refusal(source, PqTaker::SigningPublicKey) {
+            return Err(e);
+        }
         ed25519::KeyPair::from_public_key(source).map(KeyPair::Ed25519)
     }
 
@@ -385,7 +416,13 @@ impl TryFrom<u8> for KeyPairType {
 /// Only the canonical encoding is accepted. An Ed25519 key that is small-order or not a curve
 /// point is refused with [`VerifyError`](error::ErrorKind::VerifyError); neither check applies
 /// to a curve (`X`) key, as in Go nkeys.
+///
+/// A valid post-quantum key string is refused with
+/// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled).
 pub fn from_public_key(source: &str) -> Result<(u8, [u8; 32])> {
+    if let Some(e) = post_quantum_refusal(source, PqTaker::Raw32) {
+        return Err(e);
+    }
     decode_public_key_bytes(source.as_bytes())
 }
 
@@ -395,7 +432,12 @@ pub fn from_public_key(source: &str) -> Result<(u8, [u8; 32])> {
 ///
 /// The seed bytes are returned by value and are **not** wiped: the caller is responsible for
 /// them. Only the canonical encoding is accepted.
+///
+/// A valid post-quantum seed is refused as [`from_public_key`] refuses a post-quantum key.
 pub fn decode_seed(source: &str) -> Result<(u8, [u8; 32])> {
+    if let Some(e) = post_quantum_refusal(source, PqTaker::Raw32) {
+        return Err(e);
+    }
     decode_seed_bytes(source.as_bytes())
 }
 
@@ -415,6 +457,119 @@ pub(crate) fn decode_seed_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
     let mut seed = [0u8; 32];
     seed.copy_from_slice(&raw[2..34]);
     Ok((codec::prefix_byte(&role), seed))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Post-quantum key strings, recognised in every build
+
+/// Whether `source` is a post-quantum nkey string in the format of Go nkeys v0.5: an ML-DSA or
+/// X-Wing seed, full public key, ID or private key (`SUPQ2…`, `UPQ2…`, `XPQW…`, `PPQ2…` and the
+/// like), canonical, with a matching CRC, a known header and the right length. The key material
+/// is not checked.
+///
+/// This version of the crate uses no post-quantum key: `KeyPair::from_seed` and the like refuse
+/// such strings with [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled) (or
+/// `IncorrectKeyType` where the kind is wrong), and this tells them apart from malformed input
+/// before trying.
+///
+/// ```
+/// let go_v05_user_seed = "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2";
+/// assert!(nats_nkeys::is_post_quantum_key(go_v05_user_seed));
+/// assert!(!nats_nkeys::is_post_quantum_key("SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI"));
+/// ```
+pub fn is_post_quantum_key(source: &str) -> bool {
+    (pqcodec::looks_like_pq_seed(source) || pqcodec::looks_like_pq_public_key_or_id(source))
+        && pqcodec::decode(source.as_bytes()).is_ok_and(|d| d.alg.is_post_quantum())
+}
+
+/// What a function that refuses the post-quantum strings it cannot take was asked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PqTaker {
+    /// A signing key pair's seed: `KeyPair::from_seed`.
+    SigningSeed,
+    /// A signing key pair's public key: `KeyPair::from_public_key`.
+    SigningPublicKey,
+    /// A curve key's seed: `XKey::from_seed`.
+    #[cfg_attr(not(feature = "xkeys"), allow(dead_code))]
+    CurveSeed,
+    /// A curve key's public key: `XKey::from_public_key`.
+    #[cfg_attr(not(feature = "xkeys"), allow(dead_code))]
+    CurvePublicKey,
+    /// A 32-byte classical key or seed: the module-level `from_public_key` and `decode_seed`.
+    Raw32,
+}
+
+/// The refusal of a valid post-quantum key string, so that the error names the reason (no
+/// post-quantum support, or the wrong kind of key) rather than a length; or `None` if `source` is
+/// not shaped like a post-quantum string, which then goes to the classical decoder as before. A
+/// string shaped like one (its length and the `PQ` after the role letter) that does not decode is
+/// refused with the post-quantum decoder's own error.
+pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error> {
+    let shaped = match taker {
+        PqTaker::SigningSeed | PqTaker::CurveSeed => pqcodec::looks_like_pq_seed(source),
+        PqTaker::SigningPublicKey | PqTaker::CurvePublicKey => {
+            pqcodec::looks_like_pq_public_key_or_id(source)
+        }
+        PqTaker::Raw32 => {
+            pqcodec::looks_like_pq_seed(source) || pqcodec::looks_like_pq_public_key_or_id(source)
+        }
+    };
+    if !shaped {
+        return None;
+    }
+    let decoded = match pqcodec::decode(source.as_bytes()) {
+        Ok(decoded) => decoded,
+        Err(e) => return Some(e.to_error()),
+    };
+    let alg = decoded.alg.name();
+    let kind = match decoded.kind {
+        pqcodec::KeyKind::Seed => "seed",
+        pqcodec::KeyKind::PublicKey => "public key",
+        pqcodec::KeyKind::Id => "key ID",
+        pqcodec::KeyKind::PrivateKey => "private key",
+    };
+    // The role, as in "a post-quantum ml-dsa-44 user seed"; a private key has none.
+    let role = decoded
+        .role
+        .as_ref()
+        .map_or(String::new(), |r| format!("{} ", role_name(r)));
+    let curve = decoded.alg.is_curve();
+    let signing = matches!(taker, PqTaker::SigningSeed | PqTaker::SigningPublicKey);
+    let curve_taker = matches!(taker, PqTaker::CurveSeed | PqTaker::CurvePublicKey);
+    Some(if signing && curve {
+        err!(
+            IncorrectKeyType,
+            "an X-Wing curve {}: curve keys are XKeys, and this version of nats-nkeys has no \
+             post-quantum keys",
+            kind
+        )
+    } else if curve_taker && !curve {
+        err!(
+            IncorrectKeyType,
+            "a post-quantum {} {}{}, not a curve key; use KeyPair",
+            alg,
+            role,
+            kind
+        )
+    } else if taker != PqTaker::Raw32
+        && decoded.kind != pqcodec::KeyKind::Seed
+        && decoded.kind != pqcodec::KeyKind::PublicKey
+    {
+        err!(
+            IncorrectKeyType,
+            "expected a public key, got a post-quantum {}, which cannot verify",
+            kind
+        )
+    } else {
+        err!(
+            PostQuantumNotEnabled,
+            "a post-quantum {} {}{} (Go nkeys v0.5); this version of nats-nkeys has no \
+             post-quantum keys",
+            alg,
+            role,
+            kind
+        )
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
