@@ -688,10 +688,11 @@ cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summa
   the feature, from strings built by an encoder of the test's own and checked against a Go vector
   seed.
 - **Fuzzing** (`fuzz/`, with cargo-fuzz on nightly): key and seed parsing, the credentials
-  parsers, `open`, and round trips.
+  parsers, `open`, and round trips; `decode_key` (every kind and algorithm of key string) and
+  `open_xkv2` (xkv2 sealed messages).
 
 ```sh
-cargo +nightly fuzz run decode_public_key   # also decode_seed, creds, open, round_trip
+cargo +nightly fuzz run decode_public_key   # also decode_seed, creds, open, round_trip, decode_key, open_xkv2
 ```
 
 CI runs the tests with each signing backend: ed25519-dalek, `aws-lc` and `fips`, each with and

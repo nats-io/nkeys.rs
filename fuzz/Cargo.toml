@@ -15,7 +15,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4.10"
-nats-nkeys = { path = "..", features = ["xkeys"] }
+nats-nkeys = { path = "..", features = ["xkeys-pq"] }
 
 [workspace]
 members = ["."]
@@ -51,6 +51,20 @@ bench = false
 [[bin]]
 name = "round_trip"
 path = "fuzz_targets/round_trip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_key"
+path = "fuzz_targets/decode_key.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "open_xkv2"
+path = "fuzz_targets/open_xkv2.rs"
 test = false
 doc = false
 bench = false

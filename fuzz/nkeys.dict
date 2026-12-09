@@ -31,3 +31,15 @@
 "*************************************************************"
 # The sealed-message version.
 "xkv1"
+"xkv2"
+# Post-quantum headers: <Role>PQ<Param> and S<Role>PQ<Param>, private keys PPQ<Param>.
+"PQ"
+"UPQ2"
+"APQ3"
+"OPQ5"
+"XPQW"
+"SUPQ2"
+"SAPQ3"
+"SOPQ5"
+"SXPQW"
+"PPQ2"
