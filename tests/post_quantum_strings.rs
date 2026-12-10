@@ -20,9 +20,7 @@
 //! the `<Role>PQ<Param>` headers), checked against one of Go's vector seeds.
 
 use nats_nkeys::error::ErrorKind;
-use nats_nkeys::{
-    KeyPair, has_post_quantum_header, is_post_quantum_key, parse_decorated_nkey, parse_key_file,
-};
+use nats_nkeys::{KeyPair, is_post_quantum_key, parse_decorated_nkey, parse_key_file};
 
 const USER: u8 = 20 << 3;
 const CURVE: u8 = 23 << 3;
@@ -306,69 +304,6 @@ fn curve_keys_take_or_refuse_x_wing_strings_by_name() {
     }
 }
 
-/// `has_post_quantum_header` is Go nkeys v0.5.0's `Algorithm(s).IsPostQuantum()` in every build:
-/// the encoding, the CRC and the header, and a seed's length, nothing else. Nothing is trimmed.
-#[test]
-fn has_post_quantum_header_reads_the_header_as_go() {
-    let s = strings();
-    for pq in [
-        &s.mldsa_seed,
-        &s.mldsa_public,
-        &s.mldsa_id,
-        &s.mldsa_private,
-        &s.xwing_seed,
-        &s.xwing_public,
-        &s.xwing_id,
-    ] {
-        assert!(has_post_quantum_header(pq), "{pq}");
-        // Go reads the string as written.
-        assert!(!has_post_quantum_header(&format!(" {pq}")), "{pq}");
-        assert!(!has_post_quantum_header(&format!("{pq}\n")), "{pq}");
-    }
-    // A public key, ID or private key of the wrong length is post-quantum to Go; a seed is not.
-    let short_public = key(USER, ML_DSA_44, false, &[7; 1311]);
-    let long_id = key(USER, ML_DSA_44, true, &[8; 33]);
-    let short_private = key(PRIVATE, ML_DSA_44, false, &[1; 31]);
-    let short_xwing = key(CURVE, X_WING, false, &[0; 5]);
-    for pq in [&short_public, &long_id, &short_private, &short_xwing] {
-        assert!(has_post_quantum_header(pq), "{pq}");
-        assert!(!is_post_quantum_key(pq), "{pq}");
-    }
-    // An ML-DSA-44 user seed's header, as `seed` writes it.
-    let header = [
-        (18 << 3) | (USER >> 5),
-        ((USER & 0x18) << 3) | 0x1F,
-        (ML_DSA_44 >> 1) & 0x0F,
-        (ML_DSA_44 & 1) << 7,
-    ];
-    for n in [0, 31, 33] {
-        let wrong_seed = frame(&header, &vec![0; n]);
-        assert!(!has_post_quantum_header(&wrong_seed), "seed of {n} bytes");
-    }
-    assert!(has_post_quantum_header(&frame(&header, &[0; 32])));
-
-    let classical_seed = "SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI";
-    let classical_public = KeyPair::from_seed(classical_seed).unwrap().public_key();
-    let mut bad_crc = s.mldsa_public.clone().into_bytes();
-    let last = bad_crc.len() - 1;
-    bad_crc[last] = if bad_crc[last] == b'A' { b'B' } else { b'A' };
-    let bad_crc = String::from_utf8(bad_crc).unwrap();
-    for not_pq in [
-        classical_seed,
-        classical_public.as_str(),
-        &frame(&[USER], &[0; 5]),
-        &frame(&[PRIVATE], &[0; 64]),
-        &key(USER, X_WING, false, &[0; 5]),
-        &key(CURVE, ML_DSA_44, false, &[0; 5]),
-        &bad_crc,
-        &s.mldsa_public.to_lowercase(),
-        "",
-        &"A".repeat(4157),
-    ] {
-        assert!(!has_post_quantum_header(not_pq), "{not_pq:?}");
-    }
-}
-
 /// `algorithm` and `prefix` read the encoding, the CRC and the header as Go nkeys v0.5.0's
 /// `Algorithm` and `Prefix` do, in every build: a key of any kind but a seed may have a payload
 /// of any length, and nothing is trimmed. The expected values were recorded from Go runs on the
@@ -572,30 +507,7 @@ fn algorithm_and_prefix_read_the_header_as_go() {
     for (name, s, want) in cases {
         assert_eq!(algorithm(&s), want.map(|(a, _)| a), "{name}");
         assert_eq!(prefix(&s), want.map(|(_, p)| p), "{name}");
-        // Go's `Algorithm(s).IsPostQuantum()`.
-        assert_eq!(
-            has_post_quantum_header(&s),
-            algorithm(&s).is_some_and(|a| a.is_post_quantum()),
-            "{name}"
-        );
     }
-    let s = strings();
-    for k in [
-        &s.mldsa_seed,
-        &s.mldsa_public,
-        &s.mldsa_id,
-        &s.mldsa_private,
-        &s.xwing_seed,
-        &s.xwing_public,
-        &s.xwing_id,
-    ] {
-        assert!(has_post_quantum_header(k), "{k}");
-        assert_eq!(
-            has_post_quantum_header(k),
-            algorithm(k).is_some_and(|a| a.is_post_quantum())
-        );
-    }
-
     // `is_post_quantum_key` checks the payload length; `algorithm` does not.
     let short = key(USER, ML_DSA_44, false, &[0; 1311]);
     assert!(!is_post_quantum_key(&short));

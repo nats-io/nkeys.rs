@@ -24,10 +24,10 @@
 //! of the wrong length for its kind and algorithm is refused when encoding too.
 //!
 //! The module is compiled in every build, without `pq` too, where only its decoding is used: the
-//! credentials and key-file parsers, `is_post_quantum_key`, `has_post_quantum_header`, and the
+//! credentials and key-file parsers, `is_post_quantum_key`, `algorithm`, `prefix`, and the
 //! refusals that name a missing feature recognise post-quantum strings in any build. The ID
-//! hashing, the one part that needs a dependency (sha2), is compiled with `pq` only; the public
-//! types are exported with `pq` only.
+//! hashing, the one part that needs a dependency (sha2), is compiled with `pq` only; of the public
+//! types, `Algorithm` is exported in every build and the others with `pq` only.
 
 // Without `pq`, only the decoding has callers, so the rest is dead code there.
 #![cfg_attr(not(feature = "pq"), allow(dead_code))]

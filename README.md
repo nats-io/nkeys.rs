@@ -50,12 +50,11 @@ or public key rather than reading it as a signing key.
 (`SUPQ2…` seeds, `UPQ2…` public keys, `XPQW…` curve keys). Every build of this crate, with or
 without `pq`, recognises them: `is_post_quantum_key` tells them apart, `parse_key_file` finds them,
 and `parse_decorated_jwt` never hands one out as a JWT. `algorithm` and `prefix` give the
-`Algorithm` and prefix byte of any key string, as Go's `Algorithm` and `Prefix` do: from the
-header alone, so a key of any kind but a seed may have a payload of any length, and nothing is
-trimmed. `has_post_quantum_header` is Go's `Algorithm(s).IsPostQuantum()`. A build without `pq` refuses a valid ML-DSA
-key in `KeyPair::from_seed` and `KeyPair::from_public_key` (and one without `xkeys-pq` an X-Wing
-key in `XKey::from_seed` and `XKey::from_public_key`) with `ErrorKind::PostQuantumNotEnabled`,
-whose message names the feature, rather than as a malformed key.
+`Algorithm` and prefix byte of any key string, as Go's `Algorithm` and `Prefix` do: from the header
+alone, so a key of any kind but a seed may have a payload of any length, and nothing is trimmed. A
+build without `pq` refuses a valid ML-DSA key in `KeyPair::from_seed` and `KeyPair::from_public_key`
+(and one without `xkeys-pq` an X-Wing key in `XKey::from_seed` and `XKey::from_public_key`) with
+`ErrorKind::PostQuantumNotEnabled`, whose message names the feature, rather than as a malformed key.
 
 ## Strict parsing
 

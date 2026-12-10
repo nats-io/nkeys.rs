@@ -24,10 +24,6 @@ All notable changes to nats-nkeys are recorded here.
   `is_post_quantum_key` refuse it. Code that must reach Go's verdicts where Go calls `Algorithm`,
   such as jwt v2.9.0's checks of signing keys, needs them. The `Algorithm` type they return is
   exported in every build.
-- In every build, `has_post_quantum_header` is Go nkeys v0.5.0's `Algorithm(s).IsPostQuantum()`,
-  with the same checks as `algorithm`: a post-quantum public key, ID or private key with a payload
-  of the wrong length has a post-quantum header, and nothing is trimmed. A build without `pq` can
-  ask Go's question with it, where `is_post_quantum_key` gives another answer for such strings.
 - `XKey::seal`, `XKey::seal_with_nonce` and `XKey::open` refuse a peer, the recipient or the sender,
   for which the all-zero check of RFC 7748 section 6.1 fails, with `ErrorKind::InvalidPeerKey`, as
   Go nkeys v0.5.0 does; v0.4.18 accepts it. Every low-order point fails the check, and no key made
