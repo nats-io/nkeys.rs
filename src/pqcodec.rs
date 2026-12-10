@@ -24,9 +24,10 @@
 //! of the wrong length for its kind and algorithm is refused when encoding too.
 //!
 //! The module is compiled in every build, without `pq` too, where only its decoding is used: the
-//! credentials and key-file parsers, `is_post_quantum_key`, and the refusals that name a missing
-//! feature recognise post-quantum strings in any build. The ID hashing, the one part that needs a
-//! dependency (sha2), is compiled with `pq` only; the public types are exported with `pq` only.
+//! credentials and key-file parsers, `is_post_quantum_key`, `has_post_quantum_header`, and the
+//! refusals that name a missing feature recognise post-quantum strings in any build. The ID
+//! hashing, the one part that needs a dependency (sha2), is compiled with `pq` only; the public
+//! types are exported with `pq` only.
 
 // Without `pq`, only the decoding has callers, so the rest is dead code there.
 #![cfg_attr(not(feature = "pq"), allow(dead_code))]
@@ -397,7 +398,6 @@ pub(crate) fn decode(input: &[u8]) -> core::result::Result<DecodedKey, PqError> 
 /// The checks are [`decode`]'s but one, as in Go's `decode`, `decodeHeader` and
 /// `decodeSeedRaw`: only a seed's payload length is checked, so a public key, ID or private key
 /// with a payload of any length still gives its prefix and algorithm.
-#[cfg_attr(not(feature = "pq"), allow(dead_code))]
 pub(crate) fn classify(input: &[u8]) -> Option<(u8, Algorithm)> {
     let body = decode_body(input).ok()?;
     let header = parse_header(&body).ok()?;

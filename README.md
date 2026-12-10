@@ -265,6 +265,7 @@ and the crate passes every key, ID, signature and context vector of Go's
   strings from raw bytes.
 - `algorithm` and `prefix` read only the header of a key string, as Go's `Algorithm` and
   `Prefix` do: a key of any kind but a seed may have a payload of any length there.
+  `has_post_quantum_header`, in every build, is Go's `Algorithm(s).IsPostQuantum()`.
 - Parsing is as strict as for Ed25519 keys. Any ML-DSA public key of the right length is valid
   (FIPS 204 has no invalid encoding); an X-Wing curve key's ML-KEM-768 part must pass the modulus
   check, as Go requires.

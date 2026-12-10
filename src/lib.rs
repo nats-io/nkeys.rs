@@ -634,6 +634,29 @@ pub fn is_post_quantum_key(source: &str) -> bool {
         && pqcodec::decode(source.as_bytes()).is_ok_and(|d| d.alg.is_post_quantum())
 }
 
+/// Whether the header of `source` names a post-quantum algorithm: Go nkeys v0.5.0's
+/// `Algorithm(source).IsPostQuantum()`, in every build.
+///
+/// Only the encoding, the CRC and the header are checked, as Go checks them: canonical base32 of
+/// at most 4,156 characters, a matching CRC, a header the format defines, and a role and
+/// algorithm that go together. A seed must have a seed's length; any other kind of key may have
+/// a payload of any length. Nothing is trimmed. So a post-quantum public key one byte short has
+/// a post-quantum header, though [`is_post_quantum_key`], which checks the length and ignores
+/// whitespace around the key, refuses it. With `pq`, this is
+/// `algorithm(source).is_some_and(|a| a.is_post_quantum())`.
+///
+/// Code that must reach Go's verdicts where Go asks `Algorithm(x).IsPostQuantum()`, such as jwt
+/// v2.9.0's binding checks, needs this rather than [`is_post_quantum_key`].
+///
+/// ```
+/// let go_v05_user_seed = "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2";
+/// assert!(nats_nkeys::has_post_quantum_header(go_v05_user_seed));
+/// assert!(!nats_nkeys::has_post_quantum_header(&format!(" {go_v05_user_seed}")));
+/// ```
+pub fn has_post_quantum_header(source: &str) -> bool {
+    pqcodec::classify(source.as_bytes()).is_some_and(|(_, alg)| alg.is_post_quantum())
+}
+
 /// What a function that refuses the post-quantum strings it cannot take was asked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PqTaker {

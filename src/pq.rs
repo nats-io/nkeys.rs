@@ -259,7 +259,8 @@ pub fn decode_key(source: &str) -> Result<DecodedKey> {
 /// and a role and algorithm that go together. A seed must have a seed's length; any other kind
 /// of key may have a payload of any length, so a truncated post-quantum public key still gives
 /// its algorithm, where [`decode_key`] and [`is_post_quantum_key`](crate::is_post_quantum_key)
-/// refuse it.
+/// refuse it. [`has_post_quantum_header`](crate::has_post_quantum_header) asks whether the
+/// algorithm is post-quantum in every build.
 pub fn algorithm(source: &str) -> Option<Algorithm> {
     pqcodec::classify(source.as_bytes()).map(|(_, alg)| alg)
 }
