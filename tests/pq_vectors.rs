@@ -12,7 +12,7 @@
 // limitations under the License.
 
 //! The crate against Go nkeys' post-quantum test vectors, `tests/data/go-pq-vectors.json`
-//! (`testvectors/nkeys_pq_vectors.json` of Go nkeys v0.5.0): key strings of every algorithm,
+//! (`testvectors/nkeys_pq_vectors.json` of Go nkeys v0.5.1): key strings of every algorithm,
 //! IDs, private keys, deterministic signatures with and without a context, and the invalid
 //! inputs. `tests/xkv2.rs` runs the file's two-party xkv2 and xkv1 decryptions.
 
@@ -22,7 +22,7 @@ use std::str::FromStr;
 
 use nats_nkeys::error::ErrorKind;
 use nats_nkeys::{
-    Algorithm, CONTEXT_CLIENT_AUTH_NONCE_V1, CONTEXT_JWT_V2, CONTEXT_LEAF_AUTH_NONCE_V1,
+    Algorithm, CONTEXT_CLIENT_AUTH_NONCE_V1, CONTEXT_LEAF_AUTH_NONCE_V1,
     CONTEXT_PROXY_AUTH_NONCE_V1, KeyKind, KeyPair, KeyPairType, MAX_CONTEXT_LENGTH, check_id,
     check_public_key, decode_key, encode_public_key, encode_seed, id_from_public_key, is_valid_id,
     is_valid_public_key, match_public_key_to_id,
@@ -33,7 +33,7 @@ use sha2::{Digest, Sha256};
 const GO_PQ_VECTORS: &str = include_str!("data/go-pq-vectors.json");
 /// The sha256 of the vendored file, as `tests/data/README.md` records it.
 const GO_PQ_VECTORS_SHA256: &str =
-    "036ec1521bc3b72c5ccbc83d9b5ffdf630e3d254951d5e4f9d137d81b5ffaf2f";
+    "4c6b2619d9b4981776a23177732707e8b99470af8aa188604b977be5c54bfa32";
 
 fn vectors() -> Value {
     serde_json::from_str(GO_PQ_VECTORS).expect("the vendored vectors are JSON")
@@ -217,7 +217,7 @@ fn signing_key_pairs_and_deterministic_signatures() {
     assert_eq!(signing, 8);
 }
 
-/// The four context KATs: the deterministic signature under each NATS context, byte for byte,
+/// The context KATs: the deterministic signature under each NATS context, byte for byte,
 /// which verifies under its context only.
 #[test]
 fn context_vectors() {
@@ -228,12 +228,14 @@ fn context_vectors() {
         CONTEXT_CLIENT_AUTH_NONCE_V1,
         CONTEXT_LEAF_AUTH_NONCE_V1,
         CONTEXT_PROXY_AUTH_NONCE_V1,
-        CONTEXT_JWT_V2,
     ];
-    for (vec, constant) in list.iter().zip(contexts) {
+    for vec in list {
         let name = str_of(vec, "name");
         let context = str_of(vec, "context").as_bytes();
-        assert_eq!(context, constant, "{name}: the constant is Go's");
+        let constant = *contexts
+            .iter()
+            .find(|c| **c == context)
+            .unwrap_or_else(|| panic!("{name}: the context is one of Go's constants"));
         let alg = Algorithm::from_str(str_of(vec, "alg")).unwrap();
         let public = str_of(vec, "public_key");
         let role = decode_key(public).unwrap().role().unwrap();
@@ -315,7 +317,7 @@ fn context_rules() {
     let ed_public = KeyPair::from_public_key(&ed.public_key()).unwrap();
     assert_eq!(
         ed_public
-            .verify_with_context(b"m", &ed_sig, CONTEXT_JWT_V2)
+            .verify_with_context(b"m", &ed_sig, CONTEXT_PROXY_AUTH_NONCE_V1)
             .unwrap_err()
             .kind(),
         ErrorKind::ContextNotSupported

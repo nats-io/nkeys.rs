@@ -4,7 +4,12 @@ All notable changes to nats-nkeys are recorded here.
 
 ## Unreleased
 
-- Key strings are read as Go nkeys v0.5.0 reads them: `KeyPair::from_seed`,
+- The crate follows Go nkeys v0.5.1 ([nats-io/nkeys#107](https://github.com/nats-io/nkeys/pull/107)):
+  ML-DSA JWTs (RFC 9964) are signed with the empty context, so the `CONTEXT_JWT_V2` constant is
+  gone, as Go's `ContextJWTV2` is. Sign and verify a JWT with `sign` and `verify`. The vendored
+  post-quantum vectors and the Go helper are at v0.5.1. The rest of v0.5.1 changes only
+  documentation, and Go's PEM error text, which this crate has no PEM functions to follow.
+- Key strings are read as Go nkeys v0.5.1 reads them: `KeyPair::from_seed`,
   `KeyPair::from_public_key`, `ed25519::KeyPair::from_seed` and `from_public_key`,
   `XKey::from_seed` and `from_public_key`, the module-level `from_public_key` and `decode_seed`,
   `is_post_quantum_key`, and with `pq` `mldsa::KeyPair::from_seed` and `from_public_key` and
@@ -18,7 +23,7 @@ All notable changes to nats-nkeys are recorded here.
   `IsValidPublic*Key`, `IsValid*ID`, `IDFromPublicKey` and `MatchPublicKeyToID` do not. The
   length in an `InvalidKeyLength` message is that of the trimmed input.
 - In every build, `algorithm` and `prefix` give the algorithm and the prefix byte of a key string
-  of any kind, as Go nkeys v0.5.0's `Algorithm` and `Prefix` do: they check the encoding, the CRC,
+  of any kind, as Go nkeys v0.5.1's `Algorithm` and `Prefix` do: they check the encoding, the CRC,
   the header and a seed's length, nothing else, so a post-quantum public key, ID or private key
   with a payload of the wrong length still gives its algorithm, where `decode_key` and
   `is_post_quantum_key` refuse it. Code that must reach Go's verdicts where Go calls `Algorithm`,
@@ -26,9 +31,9 @@ All notable changes to nats-nkeys are recorded here.
   exported in every build.
 - `XKey::seal`, `XKey::seal_with_nonce` and `XKey::open` refuse a peer, the recipient or the sender,
   for which the all-zero check of RFC 7748 section 6.1 fails, with `ErrorKind::InvalidPeerKey`, as
-  Go nkeys v0.5.0 does; v0.4.18 accepts it. Every low-order point fails the check, and no key made
+  Go nkeys v0.5.1 does; v0.4.18 accepts it. Every low-order point fails the check, and no key made
   from a seed does. `XKey::from_public_key` accepts any 32-byte `X` key.
-- Every build recognises the post-quantum key strings of Go nkeys v0.5.0 (nats-io/nkeys#101), which
+- Every build recognises the post-quantum key strings of Go nkeys v0.5.1 (nats-io/nkeys#101), which
   Go generates on request and reads wherever it reads a key. `parse_decorated_jwt` never returns a
   post-quantum seed as the JWT. `parse_key_file` and `read_key_file` find post-quantum seeds and
   public keys. A build without the feature a key needs refuses it with the new

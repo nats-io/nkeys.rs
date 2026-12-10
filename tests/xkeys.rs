@@ -276,7 +276,7 @@ fn seal_and_open_round_trip() {
     assert_ne!(alice.public_key(), bob.public_key());
 }
 
-/// Go nkeys v0.5.0's `CreateCurveKeys` makes X25519 keys (only the pull request's heads before
+/// Go nkeys v0.5.1's `CreateCurveKeys` makes X25519 keys (only the pull request's heads before
 /// the release defaulted to X-Wing). So do `XKey::new` and `XKey::default`, with or without
 /// `xkeys-pq`: 58- and 56-character strings, sealing xkv1.
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
@@ -409,7 +409,7 @@ fn from_seed_and_from_public_key_refuse_ed25519_keys() {
     );
 }
 
-/// Whitespace around a curve key or seed is ignored, as Go nkeys v0.5.0's `FromPublicKey` and
+/// Whitespace around a curve key or seed is ignored, as Go nkeys v0.5.1's `FromPublicKey` and
 /// `FromCurveSeed` ignore it: the key is the one of the canonical string. Whitespace inside is
 /// refused, even CR and LF, which Go's xkv1 `Seal` and `Open` drop from a peer string (Go's
 /// `IsValidPublicCurveKey` refuses those, and so does the crate's check, which trims nothing).

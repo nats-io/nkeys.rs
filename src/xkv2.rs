@@ -25,7 +25,7 @@
 //! of the plaintext with its ML-DSA-44 key under the context `NATS nkeys xkv2 sender`, and the
 //! AEAD seals the signature followed by the plaintext with `aad` = `xkv2` || enc. The output is
 //! `xkv2` || enc (1,120 bytes) || the AEAD ciphertext, 3,560 bytes more than the plaintext.
-//! This is Go's `sealV2` and `openV2` (`xkeys.go` of Go nkeys v0.5.0), step for step.
+//! This is Go's `sealV2` and `openV2` (`xkeys.go` of Go nkeys v0.5.1), step for step.
 //!
 //! As in Go, `seal` refuses a recipient whose X25519 part gives an all-zero X25519 shared secret
 //! with the ephemeral key, and `open` refuses an encapsulation whose X25519 part does
