@@ -370,9 +370,9 @@ fn has_post_quantum_header_reads_the_header_as_go() {
 }
 
 /// `algorithm` and `prefix` read the encoding, the CRC and the header as Go nkeys v0.5.0's
-/// `Algorithm` and `Prefix` do: a key of any kind but a seed may have a payload of any length.
-/// The expected values were recorded from Go runs on the same strings.
-#[cfg(feature = "pq")]
+/// `Algorithm` and `Prefix` do, in every build: a key of any kind but a seed may have a payload
+/// of any length, and nothing is trimmed. The expected values were recorded from Go runs on the
+/// same strings.
 #[test]
 fn algorithm_and_prefix_read_the_header_as_go() {
     use nats_nkeys::{Algorithm, algorithm, prefix};
@@ -538,7 +538,37 @@ fn algorithm_and_prefix_read_the_header_as_go() {
         ("leading space", format!(" {good}"), None),
         ("lower case", good.to_lowercase(), None),
         ("bad CRC", format!("{}B", &good[..good.len() - 1]), None),
+        (
+            "ML-DSA-44 ID one byte long",
+            key(USER, ML_DSA_44, true, &[8; 33]),
+            Some((Algorithm::MlDsa44, USER)),
+        ),
+        (
+            "ML-DSA-44 seed without payload",
+            pq_seed(USER, ML_DSA_44, 0),
+            None,
+        ),
     ];
+    let s = strings();
+    let mut cases = cases;
+    for (name, k, alg, p) in [
+        ("seed", &s.mldsa_seed, Algorithm::MlDsa44, SEED),
+        ("public key", &s.mldsa_public, Algorithm::MlDsa44, USER),
+        ("ID", &s.mldsa_id, Algorithm::MlDsa44, USER),
+        ("private key", &s.mldsa_private, Algorithm::MlDsa44, PRIVATE),
+        ("X-Wing seed", &s.xwing_seed, Algorithm::XWingMlDsa44, SEED),
+        (
+            "X-Wing public key",
+            &s.xwing_public,
+            Algorithm::XWingMlDsa44,
+            CURVE,
+        ),
+        ("X-Wing ID", &s.xwing_id, Algorithm::XWingMlDsa44, CURVE),
+    ] {
+        cases.push((name, k.clone(), Some((alg, p))));
+        cases.push((name, format!(" {k}"), None));
+        cases.push((name, format!("{k}\n"), None));
+    }
     for (name, s, want) in cases {
         assert_eq!(algorithm(&s), want.map(|(a, _)| a), "{name}");
         assert_eq!(prefix(&s), want.map(|(_, p)| p), "{name}");

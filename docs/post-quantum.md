@@ -18,14 +18,18 @@ them too; the rest stays at 1.85. The default build, and `xkeys` alone, gain no 
 recognise post-quantum strings (a codec module compiled in every build, without sha2):
 `parse_decorated_jwt` never returns a post-quantum seed as the JWT, `parse_key_file` finds
 post-quantum keys, and the constructors refuse a valid one with `ErrorKind::PostQuantumNotEnabled`,
-naming the missing feature. Their new public items are `is_post_quantum_key` and five
-`ErrorKind` variants (the type is `#[non_exhaustive]`).
+naming the missing feature. Their new public items are `is_post_quantum_key`, `algorithm`,
+`prefix`, the `Algorithm` type and five `ErrorKind` variants (both types are
+`#[non_exhaustive]`).
 
 ## API
 
 The algorithm is a value, not a key type. `Algorithm` (`#[non_exhaustive]`) is Go's `Alg`:
 `Ed25519`, `X25519`, `MlDsa44`, `MlDsa65`, `MlDsa87`, `XWingMlDsa44`, with Go's names
-(`ml-dsa-44`, ...). `KeyPairType` stays the role.
+(`ml-dsa-44`, ...). `KeyPairType` stays the role. `Algorithm` is exported in every build, with or
+without `pq` (decided 2026-12-10), so that `algorithm` can give one there: a build without `pq`
+reads a key's algorithm from its header as Go's `Algorithm` does, which jwt v2.9.0's checks need
+to reach Go's verdicts.
 
 - `KeyPair` gains a variant, `MlDsa(mldsa::KeyPair)`. `KeyPair::from_seed` and
   `KeyPair::from_public_key` take either kind of seed or public key. `KeyPair::new` and the
@@ -52,6 +56,9 @@ The algorithm is a value, not a key type. `Algorithm` (`#[non_exhaustive]`) is G
   `is_valid_id` and the typed `is_valid_*_id`. `check_public_key` and `is_valid_public_*` accept
   full post-quantum public keys. An ID is not a public key and a full post-quantum public key is not
   an ID (`IncorrectKeyType`).
+- In every build, `algorithm` and `prefix` (Go's `Algorithm` and `Prefix`) read only the encoding,
+  the CRC and the header of a key string of any kind, and a seed's length: nothing is trimmed, and
+  any other kind of key may have a payload of any length.
 - Public keys and signatures cross the API as `String`, `&[u8]` and `Vec<u8>`; no new public type
   has a fixed key or signature size.
 - Errors: five new kinds, in every build: `PostQuantumNotEnabled` (a valid post-quantum string

@@ -17,12 +17,13 @@ All notable changes to nats-nkeys are recorded here.
   `check_id`, `id_from_public_key` and `match_public_key_to_id` trim nothing, as Go's
   `IsValidPublic*Key`, `IsValid*ID`, `IDFromPublicKey` and `MatchPublicKeyToID` do not. The
   length in an `InvalidKeyLength` message is that of the trimmed input.
-- With `pq`, `algorithm` and `prefix` give the algorithm and the prefix byte of a key string of
-  any kind, as Go nkeys v0.5.0's `Algorithm` and `Prefix` do: they check the encoding, the CRC,
+- In every build, `algorithm` and `prefix` give the algorithm and the prefix byte of a key string
+  of any kind, as Go nkeys v0.5.0's `Algorithm` and `Prefix` do: they check the encoding, the CRC,
   the header and a seed's length, nothing else, so a post-quantum public key, ID or private key
   with a payload of the wrong length still gives its algorithm, where `decode_key` and
   `is_post_quantum_key` refuse it. Code that must reach Go's verdicts where Go calls `Algorithm`,
-  such as jwt v2.9.0's checks of signing keys, needs them.
+  such as jwt v2.9.0's checks of signing keys, needs them. The `Algorithm` type they return is
+  exported in every build.
 - In every build, `has_post_quantum_header` is Go nkeys v0.5.0's `Algorithm(s).IsPostQuantum()`,
   with the same checks as `algorithm`: a post-quantum public key, ID or private key with a payload
   of the wrong length has a post-quantum header, and nothing is trimmed. A build without `pq` can
@@ -45,7 +46,7 @@ All notable changes to nats-nkeys are recorded here.
   strings apart in every build.
 - The `pq` feature: ML-DSA-44, ML-DSA-65 and ML-DSA-87 key pairs (`KeyPair::MlDsa`,
   `mldsa::KeyPair`) in the formats of Go nkeys v0.5: post-quantum seeds, public keys and IDs,
-  `Algorithm`, `KeyKind`, `DecodedKey`, `KeyPair::new_with_algorithm`, `KeyPair::from_raw_seed`,
+  `KeyKind`, `DecodedKey`, `KeyPair::new_with_algorithm`, `KeyPair::from_raw_seed`,
   `KeyPair::algorithm`, `KeyPair::id`, `sign_with_context` and `verify_with_context` with the
   NATS context constants, `mldsa::KeyPair::sign_with_randomness`, `decode_key`, `encode_seed`,
   `encode_public_key`, `id_from_public_key`, `match_public_key_to_id`, `check_id` and

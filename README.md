@@ -49,7 +49,10 @@ or public key rather than reading it as a signing key.
 (`CreatePairWithAlg`; its defaults stay Ed25519 and X25519) and reads them wherever it reads a key
 (`SUPQ2…` seeds, `UPQ2…` public keys, `XPQW…` curve keys). Every build of this crate, with or
 without `pq`, recognises them: `is_post_quantum_key` tells them apart, `parse_key_file` finds them,
-and `parse_decorated_jwt` never hands one out as a JWT. A build without `pq` refuses a valid ML-DSA
+and `parse_decorated_jwt` never hands one out as a JWT. `algorithm` and `prefix` give the
+`Algorithm` and prefix byte of any key string, as Go's `Algorithm` and `Prefix` do: from the
+header alone, so a key of any kind but a seed may have a payload of any length, and nothing is
+trimmed. `has_post_quantum_header` is Go's `Algorithm(s).IsPostQuantum()`. A build without `pq` refuses a valid ML-DSA
 key in `KeyPair::from_seed` and `KeyPair::from_public_key` (and one without `xkeys-pq` an X-Wing
 key in `XKey::from_seed` and `XKey::from_public_key`) with `ErrorKind::PostQuantumNotEnabled`,
 whose message names the feature, rather than as a malformed key.
@@ -263,9 +266,6 @@ and the crate passes every key, ID, signature and context vector of Go's
 - `decode_key` decodes any key string, classical or post-quantum, to its kind, role, algorithm
   and payload, without checking the key material; `encode_seed` and `encode_public_key` build
   strings from raw bytes.
-- `algorithm` and `prefix` read only the header of a key string, as Go's `Algorithm` and
-  `Prefix` do: a key of any kind but a seed may have a payload of any length there.
-  `has_post_quantum_header`, in every build, is Go's `Algorithm(s).IsPostQuantum()`.
 - Parsing is as strict as for Ed25519 keys. Any ML-DSA public key of the right length is valid
   (FIPS 204 has no invalid encoding); an X-Wing curve key's ML-KEM-768 part must pass the modulus
   check, as Go requires.

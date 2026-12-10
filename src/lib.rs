@@ -119,9 +119,11 @@
 //!
 //! In every build, with or without these features, the crate recognises post-quantum key
 //! strings: [`is_post_quantum_key`] tells them apart, [`parse_key_file`] finds them, and
-//! [`parse_decorated_jwt`] never hands one out as a JWT. A build without `pq` refuses a valid
-//! ML-DSA key in [`KeyPair::from_seed`] and [`KeyPair::from_public_key`] (and one without
-//! `xkeys-pq` an X-Wing key in `XKey::from_seed` and `XKey::from_public_key`) with
+//! [`parse_decorated_jwt`] never hands one out as a JWT. [`algorithm`] and [`prefix`] read the
+//! [`Algorithm`] and prefix byte of any key string from its header, as Go's `Algorithm` and
+//! `Prefix` do. A build without `pq` refuses a valid ML-DSA key in [`KeyPair::from_seed`] and
+//! [`KeyPair::from_public_key`] (and one without `xkeys-pq` an X-Wing key in `XKey::from_seed`
+//! and `XKey::from_public_key`) with
 //! [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), naming the feature, rather
 //! than as a malformed key.
 //!
@@ -215,16 +217,18 @@ pub use creds::{
 #[cfg(feature = "pq")]
 pub use pq::{
     CONTEXT_CLIENT_AUTH_NONCE_V1, CONTEXT_JWT_V2, CONTEXT_LEAF_AUTH_NONCE_V1,
-    CONTEXT_PROXY_AUTH_NONCE_V1, MAX_CONTEXT_LENGTH, algorithm, check_id, decode_key,
-    encode_public_key, encode_seed, id_from_public_key, is_valid_account_id, is_valid_cluster_id,
-    is_valid_curve_id, is_valid_id, is_valid_operator_id, is_valid_server_id, is_valid_user_id,
-    match_public_key_to_id, prefix,
+    CONTEXT_PROXY_AUTH_NONCE_V1, MAX_CONTEXT_LENGTH, check_id, decode_key, encode_public_key,
+    encode_seed, id_from_public_key, is_valid_account_id, is_valid_cluster_id, is_valid_curve_id,
+    is_valid_id, is_valid_operator_id, is_valid_server_id, is_valid_user_id,
+    match_public_key_to_id,
 };
 #[cfg(feature = "pq")]
 pub(crate) use pq::{fill_random, pq_public_key};
+// In every build: `algorithm` gives one, with or without `pq`.
+pub use pqcodec::Algorithm;
 #[cfg(feature = "pq")]
 #[cfg_attr(docsrs, doc(cfg(feature = "pq")))]
-pub use pqcodec::{Algorithm, DecodedKey, KeyKind};
+pub use pqcodec::{DecodedKey, KeyKind};
 pub use secret::SecretString;
 #[cfg(feature = "xkeys")]
 #[cfg_attr(docsrs, doc(cfg(feature = "xkeys")))]
@@ -642,7 +646,7 @@ pub fn is_post_quantum_key(source: &str) -> bool {
 /// algorithm that go together. A seed must have a seed's length; any other kind of key may have
 /// a payload of any length. Nothing is trimmed. So a post-quantum public key one byte short has
 /// a post-quantum header, though [`is_post_quantum_key`], which checks the length and ignores
-/// whitespace around the key, refuses it. With `pq`, this is
+/// whitespace around the key, refuses it. This is
 /// `algorithm(source).is_some_and(|a| a.is_post_quantum())`.
 ///
 /// Code that must reach Go's verdicts where Go asks `Algorithm(x).IsPostQuantum()`, such as jwt
@@ -655,6 +659,39 @@ pub fn is_post_quantum_key(source: &str) -> bool {
 /// ```
 pub fn has_post_quantum_header(source: &str) -> bool {
     pqcodec::classify(source.as_bytes()).is_some_and(|(_, alg)| alg.is_post_quantum())
+}
+
+/// The algorithm of a key string of any kind: a seed, a full public key, a post-quantum ID or a
+/// private key, classical or post-quantum. Go nkeys v0.5.0's `Algorithm`, with `None` where it
+/// gives `AlgUnknown`. Available in every build, with or without `pq`.
+///
+/// Only the encoding, the CRC and the header are checked, as Go checks them: canonical base32 of
+/// at most 4,156 characters (nothing is trimmed), a matching CRC, a header the format defines,
+/// and a role and algorithm that go together. A seed must have a seed's length; any other kind
+/// of key may have a payload of any length. So a post-quantum public key one byte short still
+/// gives its algorithm, where [`is_post_quantum_key`], which checks the length and ignores
+/// whitespace around the key, refuses it, and so does `decode_key` (with `pq`). Code that must
+/// reach Go's verdicts where Go calls `Algorithm`, such as jwt v2.9.0's binding checks, needs
+/// this.
+///
+/// ```
+/// use nats_nkeys::Algorithm;
+///
+/// let go_v05_user_seed = "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2";
+/// assert_eq!(nats_nkeys::algorithm(go_v05_user_seed), Some(Algorithm::MlDsa44));
+/// assert!(nats_nkeys::algorithm(go_v05_user_seed).is_some_and(|a| a.is_post_quantum()));
+/// assert_eq!(nats_nkeys::algorithm(&format!(" {go_v05_user_seed}")), None);
+/// ```
+pub fn algorithm(source: &str) -> Option<Algorithm> {
+    pqcodec::classify(source.as_bytes()).map(|(_, alg)| alg)
+}
+
+/// The prefix byte of a key string of any kind, Go nkeys v0.5.0's `Prefix`: the role's prefix
+/// byte for a public key or ID (such as `20 << 3` for a user), `18 << 3` for a seed of any role
+/// and `15 << 3` for a private key. `None` where Go gives `PrefixByteUnknown`. The checks are
+/// [`algorithm`]'s. Available in every build, with or without `pq`.
+pub fn prefix(source: &str) -> Option<u8> {
+    pqcodec::classify(source.as_bytes()).map(|(prefix, _)| prefix)
 }
 
 /// What a function that refuses the post-quantum strings it cannot take was asked for.
