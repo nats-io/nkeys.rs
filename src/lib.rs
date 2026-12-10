@@ -215,10 +215,10 @@ pub use creds::{
 #[cfg(feature = "pq")]
 pub use pq::{
     CONTEXT_CLIENT_AUTH_NONCE_V1, CONTEXT_JWT_V2, CONTEXT_LEAF_AUTH_NONCE_V1,
-    CONTEXT_PROXY_AUTH_NONCE_V1, MAX_CONTEXT_LENGTH, check_id, decode_key, encode_public_key,
-    encode_seed, id_from_public_key, is_valid_account_id, is_valid_cluster_id, is_valid_curve_id,
-    is_valid_id, is_valid_operator_id, is_valid_server_id, is_valid_user_id,
-    match_public_key_to_id,
+    CONTEXT_PROXY_AUTH_NONCE_V1, MAX_CONTEXT_LENGTH, algorithm, check_id, decode_key,
+    encode_public_key, encode_seed, id_from_public_key, is_valid_account_id, is_valid_cluster_id,
+    is_valid_curve_id, is_valid_id, is_valid_operator_id, is_valid_server_id, is_valid_user_id,
+    match_public_key_to_id, prefix,
 };
 #[cfg(feature = "pq")]
 pub(crate) use pq::{fill_random, pq_public_key};

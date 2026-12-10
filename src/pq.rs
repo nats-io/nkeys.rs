@@ -250,6 +250,28 @@ pub fn decode_key(source: &str) -> Result<DecodedKey> {
     decode_canonical(crate::trim_key(source))
 }
 
+/// The algorithm of a key string of any kind: a seed, a full public key, a post-quantum ID or a
+/// private key, classical or post-quantum. Go nkeys' `Algorithm`, with `None` where it gives
+/// `AlgUnknown`.
+///
+/// Only the encoding, the CRC and the header are checked, as Go checks them: canonical base32 of
+/// at most 4,156 characters (nothing is trimmed), a matching CRC, a header the format defines,
+/// and a role and algorithm that go together. A seed must have a seed's length; any other kind
+/// of key may have a payload of any length, so a truncated post-quantum public key still gives
+/// its algorithm, where [`decode_key`] and [`is_post_quantum_key`](crate::is_post_quantum_key)
+/// refuse it.
+pub fn algorithm(source: &str) -> Option<Algorithm> {
+    pqcodec::classify(source.as_bytes()).map(|(_, alg)| alg)
+}
+
+/// The prefix byte of a key string of any kind, Go nkeys' `Prefix`: the role's prefix byte for a
+/// public key or ID (such as `20 << 3` for a user), `18 << 3` for a seed of any role and
+/// `15 << 3` for a private key. `None` where Go gives `PrefixByteUnknown`. The checks are
+/// [`algorithm`]'s.
+pub fn prefix(source: &str) -> Option<u8> {
+    pqcodec::classify(source.as_bytes()).map(|(prefix, _)| prefix)
+}
+
 /// [`decode_key`] without its trimming, for the checks: Go's `IsValid*ID`, `IDFromPublicKey` and
 /// `MatchPublicKeyToID` trim nothing.
 fn decode_canonical(source: &str) -> Result<DecodedKey> {

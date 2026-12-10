@@ -376,6 +376,44 @@ impl fmt::Debug for DecodedKey {
 /// together, and a payload of the right length for the kind and algorithm. The key material
 /// itself is not checked.
 pub(crate) fn decode(input: &[u8]) -> core::result::Result<DecodedKey, PqError> {
+    let body = decode_body(input)?;
+    let header = parse_header(&body)?;
+    if expected_len(header.kind, header.alg) != Some(header.payload.len()) {
+        return Err(PqError::Length);
+    }
+    Ok(DecodedKey {
+        kind: header.kind,
+        role: header.role,
+        alg: header.alg,
+        payload: Zeroizing::new(header.payload.to_vec()),
+    })
+}
+
+/// The prefix byte and algorithm of any key string, as Go nkeys' `Prefix` and `Algorithm` give
+/// them: the role's prefix byte for a public key or ID, [`codec::PREFIX_BYTE_SEED`] for a seed
+/// and [`codec::PREFIX_BYTE_PRIVATE`] for a private key. `None` where Go gives
+/// `PrefixByteUnknown` and `AlgUnknown`.
+///
+/// The checks are [`decode`]'s but one, as in Go's `decode`, `decodeHeader` and
+/// `decodeSeedRaw`: only a seed's payload length is checked, so a public key, ID or private key
+/// with a payload of any length still gives its prefix and algorithm.
+#[cfg_attr(not(feature = "pq"), allow(dead_code))]
+pub(crate) fn classify(input: &[u8]) -> Option<(u8, Algorithm)> {
+    let body = decode_body(input).ok()?;
+    let header = parse_header(&body).ok()?;
+    let prefix = match (header.kind, &header.role) {
+        (KeyKind::Seed, _) if header.payload.len() != SEED_LEN => return None,
+        (KeyKind::Seed, _) => codec::PREFIX_BYTE_SEED,
+        (KeyKind::PrivateKey, _) => codec::PREFIX_BYTE_PRIVATE,
+        (_, Some(role)) => codec::prefix_byte(role),
+        (_, None) => return None,
+    };
+    Some((prefix, header.alg))
+}
+
+/// Go nkeys' `decode`: canonical base32 of at most 4,156 characters, at least four decoded
+/// bytes, and a matching CRC. Returns the decoded body without its CRC.
+fn decode_body(input: &[u8]) -> core::result::Result<Zeroizing<Vec<u8>>, PqError> {
     if input.is_empty() || input.len() > MAX_ENCODED_LEN {
         return Err(PqError::Length);
     }
@@ -392,11 +430,22 @@ pub(crate) fn decode(input: &[u8]) -> core::result::Result<DecodedKey, PqError> 
     if codec::crc16(&raw[..n]) != stored {
         return Err(PqError::Checksum);
     }
-    parse_body(&raw[..n])
+    raw.truncate(n);
+    Ok(raw)
 }
 
-/// Parses the body of a decoded string, CRC removed.
-fn parse_body(body: &[u8]) -> core::result::Result<DecodedKey, PqError> {
+/// The header of a decoded key string, and the payload after it, whatever its length.
+struct Header<'a> {
+    kind: KeyKind,
+    /// `None` for a private key.
+    role: Option<KeyPairType>,
+    alg: Algorithm,
+    payload: &'a [u8],
+}
+
+/// Parses the header of the body of a decoded string, CRC removed: the kind, role and
+/// algorithm, which must go together. The payload length is not checked.
+fn parse_header(body: &[u8]) -> core::result::Result<Header<'_>, PqError> {
     // The decoded body of a string decode accepts is at least two bytes.
     let (b0, b1) = (body[0], body[1]);
     if b0 & 0xF8 == codec::PREFIX_BYTE_SEED {
@@ -405,7 +454,7 @@ fn parse_body(body: &[u8]) -> core::result::Result<DecodedKey, PqError> {
         return match b1 & 0x3F {
             0 => {
                 let alg = classical_alg(&role);
-                finish(KeyKind::Seed, Some(role), alg, &body[2..])
+                header(KeyKind::Seed, Some(role), alg, &body[2..])
             }
             PQ_SEED_B1_LOW => {
                 if body.len() < 4 || body[2] & 0xF0 != 0 || body[3] & 0x7F != 0 {
@@ -413,7 +462,7 @@ fn parse_body(body: &[u8]) -> core::result::Result<DecodedKey, PqError> {
                 }
                 let param = ((body[2] & 0x0F) << 1) | (body[3] >> 7);
                 let alg = Algorithm::from_param(param).ok_or(PqError::Header)?;
-                finish(KeyKind::Seed, Some(role), alg, &body[4..])
+                header(KeyKind::Seed, Some(role), alg, &body[4..])
             }
             _ => Err(PqError::Header),
         };
@@ -437,11 +486,11 @@ fn parse_body(body: &[u8]) -> core::result::Result<DecodedKey, PqError> {
                     } else {
                         Algorithm::Ed25519
                     };
-                    finish(KeyKind::PrivateKey, None, alg, payload)
+                    header(KeyKind::PrivateKey, None, alg, payload)
                 }
                 Some(role) => {
                     let alg = classical_alg(&role);
-                    finish(KeyKind::PublicKey, Some(role), alg, payload)
+                    header(KeyKind::PublicKey, Some(role), alg, payload)
                 }
             }
         }
@@ -458,7 +507,7 @@ fn parse_body(body: &[u8]) -> core::result::Result<DecodedKey, PqError> {
                 (Some(_), true) => KeyKind::Id,
                 (Some(_), false) => KeyKind::PublicKey,
             };
-            finish(kind, role, alg, &body[3..])
+            header(kind, role, alg, &body[3..])
         }
         _ => Err(PqError::Header),
     }
@@ -482,25 +531,23 @@ fn expected_len(kind: KeyKind, alg: Algorithm) -> Option<usize> {
     }
 }
 
-fn finish(
+/// A parsed header, once its role and algorithm are found to go together.
+fn header(
     kind: KeyKind,
     role: Option<KeyPairType>,
     alg: Algorithm,
     payload: &[u8],
-) -> core::result::Result<DecodedKey, PqError> {
+) -> core::result::Result<Header<'_>, PqError> {
     if let Some(role) = &role {
         if !alg.allows_role(role) {
             return Err(PqError::RoleAlg);
         }
     }
-    if expected_len(kind, alg) != Some(payload.len()) {
-        return Err(PqError::Length);
-    }
-    Ok(DecodedKey {
+    Ok(Header {
         kind,
         role,
         alg,
-        payload: Zeroizing::new(payload.to_vec()),
+        payload,
     })
 }
 

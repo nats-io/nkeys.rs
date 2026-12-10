@@ -17,6 +17,12 @@ All notable changes to nats-nkeys are recorded here.
   `check_id`, `id_from_public_key` and `match_public_key_to_id` trim nothing, as Go's
   `IsValidPublic*Key`, `IsValid*ID`, `IDFromPublicKey` and `MatchPublicKeyToID` do not. The
   length in an `InvalidKeyLength` message is that of the trimmed input.
+- With `pq`, `algorithm` and `prefix` give the algorithm and the prefix byte of a key string of
+  any kind, as Go nkeys v0.5.0's `Algorithm` and `Prefix` do: they check the encoding, the CRC,
+  the header and a seed's length, nothing else, so a post-quantum public key, ID or private key
+  with a payload of the wrong length still gives its algorithm, where `decode_key` and
+  `is_post_quantum_key` refuse it. Code that must reach Go's verdicts where Go calls `Algorithm`,
+  such as jwt v2.9.0's checks of signing keys, needs them.
 - `XKey::seal`, `XKey::seal_with_nonce` and `XKey::open` refuse a peer, the recipient or the sender,
   for which the all-zero check of RFC 7748 section 6.1 fails, with `ErrorKind::InvalidPeerKey`, as
   Go nkeys v0.5.0 does; v0.4.18 accepts it. Every low-order point fails the check, and no key made

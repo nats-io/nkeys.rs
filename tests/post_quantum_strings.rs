@@ -303,3 +303,184 @@ fn curve_keys_take_or_refuse_x_wing_strings_by_name() {
         assert_eq!(e.kind(), ErrorKind::IncorrectKeyType, "{what}: {e}");
     }
 }
+
+/// `algorithm` and `prefix` read the encoding, the CRC and the header as Go nkeys v0.5.0's
+/// `Algorithm` and `Prefix` do: a key of any kind but a seed may have a payload of any length.
+/// The expected values were recorded from Go runs on the same strings.
+#[cfg(feature = "pq")]
+#[test]
+fn algorithm_and_prefix_read_the_header_as_go() {
+    use nats_nkeys::{Algorithm, algorithm, prefix};
+
+    const ACCOUNT: u8 = 0;
+    const SEED: u8 = 18 << 3;
+    const ML_DSA_65: u8 = 27;
+    const ML_DSA_87: u8 = 29;
+    let classical_seed =
+        |role: u8, n: usize| frame(&[SEED | (role >> 5), (role & 31) << 3], &vec![0; n]);
+    let pq_seed = |role: u8, param: u8, n: usize| {
+        let header = [
+            SEED | (role >> 5),
+            ((role & 0x18) << 3) | 0x1F,
+            (param >> 1) & 0x0F,
+            (param & 1) << 7,
+        ];
+        frame(&header, &vec![0; n])
+    };
+    let good = key(USER, ML_DSA_44, false, &[0; 1312]);
+    let long = "A".repeat(4157);
+    // The algorithm and prefix byte Go gives, or `None` for neither.
+    type Want = Option<(Algorithm, u8)>;
+    let cases: Vec<(&str, String, Want)> = vec![
+        (
+            "ML-DSA-44 public key one byte short",
+            key(USER, ML_DSA_44, false, &[0; 1311]),
+            Some((Algorithm::MlDsa44, USER)),
+        ),
+        (
+            "ML-DSA-44 public key",
+            good.clone(),
+            Some((Algorithm::MlDsa44, USER)),
+        ),
+        (
+            "ML-DSA-44 public key without payload",
+            key(USER, ML_DSA_44, false, &[]),
+            Some((Algorithm::MlDsa44, USER)),
+        ),
+        (
+            "ML-DSA-87 public key of 10 bytes",
+            key(ACCOUNT, ML_DSA_87, false, &[0; 10]),
+            Some((Algorithm::MlDsa87, ACCOUNT)),
+        ),
+        (
+            "ML-DSA-65 ID one byte short",
+            key(USER, ML_DSA_65, true, &[0; 31]),
+            Some((Algorithm::MlDsa65, USER)),
+        ),
+        (
+            "ML-DSA-44 private key one byte short",
+            key(PRIVATE, ML_DSA_44, false, &[0; 31]),
+            Some((Algorithm::MlDsa44, PRIVATE)),
+        ),
+        (
+            "X-Wing public key of 5 bytes",
+            key(CURVE, X_WING, false, &[0; 5]),
+            Some((Algorithm::XWingMlDsa44, CURVE)),
+        ),
+        ("X-Wing user key", key(USER, X_WING, false, &[0; 5]), None),
+        (
+            "ML-DSA-44 curve key",
+            key(CURVE, ML_DSA_44, false, &[0; 5]),
+            None,
+        ),
+        (
+            "ID-flagged private key",
+            key(PRIVATE, ML_DSA_44, true, &[0; 32]),
+            None,
+        ),
+        (
+            "ML-DSA-44 seed",
+            pq_seed(USER, ML_DSA_44, 32),
+            Some((Algorithm::MlDsa44, SEED)),
+        ),
+        (
+            "ML-DSA-44 seed one byte short",
+            pq_seed(USER, ML_DSA_44, 31),
+            None,
+        ),
+        (
+            "ML-DSA-44 seed one byte long",
+            pq_seed(USER, ML_DSA_44, 33),
+            None,
+        ),
+        (
+            "X-Wing seed",
+            pq_seed(CURVE, X_WING, 32),
+            Some((Algorithm::XWingMlDsa44, SEED)),
+        ),
+        ("ML-DSA-44 curve seed", pq_seed(CURVE, ML_DSA_44, 32), None),
+        (
+            "Ed25519 seed",
+            classical_seed(USER, 32),
+            Some((Algorithm::Ed25519, SEED)),
+        ),
+        (
+            "Ed25519 seed one byte short",
+            classical_seed(USER, 31),
+            None,
+        ),
+        (
+            "X25519 seed",
+            classical_seed(CURVE, 32),
+            Some((Algorithm::X25519, SEED)),
+        ),
+        (
+            "Ed25519 public key of 5 bytes",
+            frame(&[USER], &[0; 5]),
+            Some((Algorithm::Ed25519, USER)),
+        ),
+        (
+            "X25519 public key of 5 bytes",
+            frame(&[CURVE], &[0; 5]),
+            Some((Algorithm::X25519, CURVE)),
+        ),
+        (
+            "32-byte classical private key",
+            frame(&[PRIVATE], &[0; 32]),
+            Some((Algorithm::X25519, PRIVATE)),
+        ),
+        (
+            "64-byte classical private key",
+            frame(&[PRIVATE], &[0; 64]),
+            Some((Algorithm::Ed25519, PRIVATE)),
+        ),
+        (
+            "10-byte classical private key",
+            frame(&[PRIVATE], &[0; 10]),
+            Some((Algorithm::Ed25519, PRIVATE)),
+        ),
+        ("unknown prefix Z", frame(&[25 << 3], &[0; 32]), None),
+        ("low header bits 1", frame(&[USER | 1], &[0; 32]), None),
+        (
+            "reserved header bits",
+            frame(&[USER | 3, 0xE1, 0xA1], &[0; 32]),
+            None,
+        ),
+        (
+            "bad second header byte",
+            frame(&[USER | 3, 0xC0, 0xA0], &[0; 32]),
+            None,
+        ),
+        (
+            "unknown parameter",
+            frame(&[USER | 3, 0xE0, 0x00], &[0; 32]),
+            None,
+        ),
+        ("short header", frame(&[USER | 3, 0xE1], &[]), None),
+        (
+            "seed of an unknown role",
+            frame(&[SEED | 7, 0xC0], &[0; 32]),
+            None,
+        ),
+        (
+            "seed with unknown header bits",
+            frame(&[SEED | (USER >> 5), ((USER & 0x18) << 3) | 0x02], &[0; 32]),
+            None,
+        ),
+        ("one-byte body", frame(&[USER], &[]), None),
+        ("empty", String::new(), None),
+        ("4,157 characters", long, None),
+        ("leading space", format!(" {good}"), None),
+        ("lower case", good.to_lowercase(), None),
+        ("bad CRC", format!("{}B", &good[..good.len() - 1]), None),
+    ];
+    for (name, s, want) in cases {
+        assert_eq!(algorithm(&s), want.map(|(a, _)| a), "{name}");
+        assert_eq!(prefix(&s), want.map(|(_, p)| p), "{name}");
+    }
+
+    // `is_post_quantum_key` checks the payload length; `algorithm` does not.
+    let short = key(USER, ML_DSA_44, false, &[0; 1311]);
+    assert!(!is_post_quantum_key(&short));
+    assert!(algorithm(&short).is_some_and(|a| a.is_post_quantum()));
+}
