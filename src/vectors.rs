@@ -149,7 +149,7 @@ fn decoded(byte: u8, key: &[u8]) -> Outcome {
 /// fails the run whatever the lists say.
 ///
 /// A case with text runs through the public API, which trims the whitespace around a key as Go
-/// nkeys v0.5.0 does, and its outcome is the API's; the codec core, which reads the canonical
+/// nkeys v0.5.1 does, and its outcome is the API's; the codec core, which reads the canonical
 /// string only, must give the same on the trimmed text. A case without text (bytes that are not
 /// UTF-8, which the API cannot take) runs through the core alone.
 fn run(case: &Value) -> Result<Outcome, String> {

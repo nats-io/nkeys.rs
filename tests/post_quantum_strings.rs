@@ -115,7 +115,7 @@ fn strings() -> Strings {
 
 #[test]
 fn the_encoder_writes_go_s_strings() {
-    // Go nkeys v0.5.0's vector `ml-dsa-44-user`: raw seed 20 21 … 3f.
+    // Go nkeys v0.5.1's vector `ml-dsa-44-user`: raw seed 20 21 … 3f.
     assert_eq!(
         strings().mldsa_seed,
         "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2"
@@ -207,7 +207,7 @@ fn key_pairs_take_or_refuse_post_quantum_strings_by_name() {
     );
 }
 
-/// Go nkeys v0.5.0's classical-only `Decode` and `DecodeSeed` refuse every post-quantum string
+/// Go nkeys v0.5.1's classical-only `Decode` and `DecodeSeed` refuse every post-quantum string
 /// with `ErrInvalidAlgorithm`. Their counterparts here, the module-level `from_public_key` and
 /// `decode_seed`, which give 32-byte keys only, refuse every one too, whatever its kind and
 /// algorithm, with `InvalidAlgorithm`, in every build. The typed checks, which take full
@@ -304,7 +304,7 @@ fn curve_keys_take_or_refuse_x_wing_strings_by_name() {
     }
 }
 
-/// `algorithm` and `prefix` read the encoding, the CRC and the header as Go nkeys v0.5.0's
+/// `algorithm` and `prefix` read the encoding, the CRC and the header as Go nkeys v0.5.1's
 /// `Algorithm` and `Prefix` do, in every build: a key of any kind but a seed may have a payload
 /// of any length, and nothing is trimmed. The expected values were recorded from Go runs on the
 /// same strings.

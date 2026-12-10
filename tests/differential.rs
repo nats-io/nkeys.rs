@@ -313,7 +313,7 @@ const EXPECTED: &[(&str, &str, usize)] = &[
 
 /// How many inputs of the deterministic corpus each operation accepts, where the `nkeys` crate
 /// refuses them, because they have whitespace around the key: the crate trims it, as Go nkeys
-/// v0.5.0 does, and gives what both crates give for the trimmed key.
+/// v0.5.1 does, and gives what both crates give for the trimmed key.
 /// `from_public_key` takes two more than `KeyPair::from_public_key`: the curve peers with a line
 /// ending after them, which `KeyPair` refuses as curve keys.
 const EXPECTED_TRIMMED: &[(&str, usize)] = &[

@@ -38,10 +38,6 @@ pub const CONTEXT_LEAF_AUTH_NONCE_V1: &[u8] = b"NATS leaf auth nonce v1";
 /// `NATS proxy auth nonce v1`. Go nkeys' `ContextProxyAuthNonceV1`.
 pub const CONTEXT_PROXY_AUTH_NONCE_V1: &[u8] = b"NATS proxy auth nonce v1";
 
-/// The context of an ML-DSA signature of a NATS JWT v2: `NATS jwt v2`. Go nkeys'
-/// `ContextJWTV2`.
-pub const CONTEXT_JWT_V2: &[u8] = b"NATS jwt v2";
-
 // ---------------------------------------------------------------------------------------------
 // The key pair
 
@@ -59,7 +55,7 @@ impl KeyPair {
     /// [`SignatureError`](crate::error::ErrorKind::SignatureError) if the random number generator
     /// fails.
     ///
-    /// [`new`](Self::new) and the `new_user` family generate Ed25519 keys, as Go nkeys v0.5.0's
+    /// [`new`](Self::new) and the `new_user` family generate Ed25519 keys, as Go nkeys v0.5.1's
     /// `CreatePair` and `CreateUser` family do.
     ///
     /// Not available on wasm32-unknown-unknown; use [`from_raw_seed`](Self::from_raw_seed)

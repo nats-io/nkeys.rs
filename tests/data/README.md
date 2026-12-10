@@ -116,8 +116,8 @@ then).
 ## Go nkeys' vectors
 
 `go-vectors.json` holds what Go nkeys computes, written by the generator in `govectors/`, whose
-`go.mod` pins the Go nkeys version, v0.5.0 (the file records it under `go_nkeys`), and the Go
-version, 1.27.0, which v0.5.0 needs. Every key and nonce comes from a fixed byte stream through Go
+`go.mod` pins the Go nkeys version, v0.5.1 (the file records it under `go_nkeys`), and the Go
+version, 1.27.0, which v0.5.1 needs (the file was written with Go 1.27.5). Every key and nonce comes from a fixed byte stream through Go
 nkeys' `*WithRand` functions, so the generator writes the same file byte for byte:
 
 ```sh
@@ -161,7 +161,7 @@ to give Go's `IsValidPublicCurveKey` on every peer.
 |---|---|
 | `crlf` | Go's xkv1 `Seal` and `Open` drop CR and LF anywhere in the peer string, which its own `IsValidPublicCurveKey` refuses; `XKey::from_public_key`, as Go's `FromPublicKey`, ignores whitespace only around the key. Both accept `lf-end` and `crlf-end`; Go accepts `cr-middle` and the crate refuses it |
 
-Go nkeys v0.5.0 refuses the low-order peers in its xkv1 `Seal` and `Open`, which compute the
+Go nkeys v0.5.1 refuses the low-order peers in its xkv1 `Seal` and `Open`, which compute the
 shared secret with Go's `crypto/ecdh`, as the crate's `seal` and `open` refuse them (the check of
 RFC 7748 section 6.1); both decode the key. Go nkeys v0.4.18, the version the vectors pinned
 before, sealed to and opened from them, and the harness listed the class until the pin moved.
@@ -178,24 +178,26 @@ whose case Go accepts, `seed-space`, has a space after the seed. Both now agree 
 ## Go nkeys' post-quantum vectors
 
 `go-pq-vectors.json` is a byte-for-byte copy of `testvectors/nkeys_pq_vectors.json` of Go nkeys
-v0.5.0, the release of Go nkeys' post-quantum pull request,
+v0.5.1, which follows v0.5.0, the release of Go nkeys' post-quantum pull request,
 [nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101). It is not edited here; a newer
-release replaces it whole. It was first copied from that pull request, at `805a40c6` and then
-`7ebdc7e8`; the file is the same at both and at the release tag.
+release replaces it whole. v0.5.1
+([nats-io/nkeys#107](https://github.com/nats-io/nkeys/pull/107)) removed the JWT context: the
+file's fourth context vector, `ml-dsa-87-jwt-v2`, became `ml-dsa-87-client-auth-nonce`; nothing
+else in the file changed but its `version`.
 
 | | |
 |---|---|
 | File | `go-pq-vectors.json` |
-| Source | `testvectors/nkeys_pq_vectors.json` of Go nkeys v0.5.0 (nats-io/nkeys tag `v0.5.0`, commit `5e17332d1ae53ff54dffd1e3daad65c008558924`); byte-identical to the file at the pull request's commits `7ebdc7e890a85964d1a2e1858e101e52a7ac93f4` and `805a40c6` |
-| `version` | 0.5.0 |
-| sha256 | `036ec1521bc3b72c5ccbc83d9b5ffdf630e3d254951d5e4f9d137d81b5ffaf2f` |
+| Source | `testvectors/nkeys_pq_vectors.json` of Go nkeys v0.5.1 (nats-io/nkeys tag `v0.5.1`, commit `82be056ac753aff05510892fbd149a1da263d0d6`) |
+| `version` | 0.5.1 |
+| sha256 | `4c6b2619d9b4981776a23177732707e8b99470af8aa188604b977be5c54bfa32` |
 | Licence | Apache License, Version 2.0, Copyright The NATS Authors |
 
 It holds ten key vectors (Ed25519, ML-DSA-44 of every signing role, ML-DSA-65, ML-DSA-87,
 X25519 and X-Wing with ML-DSA-44), each with its raw seed, seed, raw public key, public key, ID
 and private key, and for the signing keys a deterministic signature of one message with the empty
 context; four deterministic ML-DSA signatures under the four NATS contexts
-(`context_vectors`); a two-party xkv2 and a two-party xkv1 decryption (`xkey_vectors`); and
+(`context_vectors`, the client one twice, with ML-DSA-44 and ML-DSA-87); a two-party xkv2 and a two-party xkv1 decryption (`xkey_vectors`); and
 eleven invalid inputs. `tests/pq_vectors.rs` runs the signing keys, signatures, contexts and
 invalid inputs under the `pq` feature, and `tests/xkv2.rs` the curve key pairs and both
 decryptions under `xkeys-pq`; the test `vendored_file_matches_its_provenance_note` fails if the

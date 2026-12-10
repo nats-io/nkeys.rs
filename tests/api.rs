@@ -112,7 +112,7 @@ fn generated_key_pairs_have_their_role() {
     }
 }
 
-/// Go nkeys v0.5.0's `CreatePair` and its `CreateUser` family make Ed25519 keys (only the pull
+/// Go nkeys v0.5.1's `CreatePair` and its `CreateUser` family make Ed25519 keys (only the pull
 /// request's heads before the release defaulted to ML-DSA-44). So do `KeyPair::new` and
 /// `new_user` and the like, in every build, `pq` included.
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
@@ -256,7 +256,7 @@ fn module_level_from_public_key_takes_curve_keys_unchecked() {
     assert!(!is_valid_public_user_key(CURVE_PUBLIC));
 }
 
-/// Whitespace around a key is ignored, as Go nkeys v0.5.0's `FromSeed`, `FromPublicKey` and
+/// Whitespace around a key is ignored, as Go nkeys v0.5.1's `FromSeed`, `FromPublicKey` and
 /// `DecodeSeed` ignore it (`bytes.TrimSpace`, `strings.TrimSpace`: Unicode white space), and the
 /// key is the one of the canonical string, byte for byte. Whitespace inside a key is refused, and
 /// the checks, as Go's `IsValidPublic*Key`, ignore none.

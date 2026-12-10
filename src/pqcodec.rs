@@ -20,7 +20,7 @@
 //! part of what `scripts/check-aeneas.sh` checks; it allocates, and its inputs run to 4,156
 //! characters.
 //!
-//! The rules are Go nkeys' (`strkey.go` of Go nkeys v0.5.0), stricter in one place: a payload
+//! The rules are Go nkeys' (`strkey.go` of Go nkeys v0.5.1), stricter in one place: a payload
 //! of the wrong length for its kind and algorithm is refused when encoding too.
 //!
 //! The module is compiled in every build, without `pq` too, where only its decoding is used: the

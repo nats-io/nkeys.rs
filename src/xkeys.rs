@@ -248,7 +248,7 @@ impl XKey {
     /// version `xkv1`; and [`InvalidPeerKey`](crate::error::ErrorKind::InvalidPeerKey) if
     /// `sender`'s X25519 shared secret with this key is all zeros, the check of RFC 7748
     /// section 6.1, which every low-order point fails and no key made from a seed does.
-    /// Go nkeys v0.5.0 refuses it too, through Go's `crypto/ecdh`, as libsodium does; v0.4.18
+    /// Go nkeys v0.5.1 refuses it too, through Go's `crypto/ecdh`, as libsodium does; v0.4.18
     /// opens such a message.
     ///
     /// An X-Wing key opens xkv2 messages from an X-Wing sender: it fails with
@@ -351,7 +351,7 @@ impl XKey {
     /// only a public key, and with [`InvalidPeerKey`](crate::error::ErrorKind::InvalidPeerKey)
     /// if `recipient`'s X25519 shared secret with this key is all zeros, the check of RFC 7748
     /// section 6.1, which every low-order point fails and no key made from a seed does. Go nkeys
-    /// v0.5.0 refuses it too, through Go's `crypto/ecdh`, as libsodium does; v0.4.18 seals to such a
+    /// v0.5.1 refuses it too, through Go's `crypto/ecdh`, as libsodium does; v0.4.18 seals to such a
     /// key.
     pub fn seal_with_nonce(
         &self,
@@ -411,7 +411,7 @@ impl XKey {
     /// from the operating system's random number generator. Go nkeys'
     /// `CreatePairWithAlg(PrefixByteCurve, alg)`.
     ///
-    /// [`new`](Self::new) generates X25519 keys, as Go nkeys v0.5.0's `CreateCurveKeys` does.
+    /// [`new`](Self::new) generates X25519 keys, as Go nkeys v0.5.1's `CreateCurveKeys` does.
     /// Refuses a signing algorithm with
     /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm), and fails with
     /// [`SignatureError`](crate::error::ErrorKind::SignatureError) if the random number

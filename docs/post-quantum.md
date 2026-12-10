@@ -1,6 +1,6 @@
 # Post-quantum keys: design note
 
-nats-nkeys adds the post-quantum keys of Go nkeys v0.5.0 (from
+nats-nkeys adds the post-quantum keys of Go nkeys v0.5.1 (from
 [nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101)), byte-compatible with Go: the same
 seed string gives the same keys, IDs and deterministic signatures, and sealed payloads pass both
 ways. Go defines the formats; where this note and Go differ, Go is right and this note is wrong.
@@ -33,7 +33,7 @@ to reach Go's verdicts.
 
 - `KeyPair` gains a variant, `MlDsa(mldsa::KeyPair)`. `KeyPair::from_seed` and
   `KeyPair::from_public_key` take either kind of seed or public key. `KeyPair::new` and the
-  `new_user` family generate Ed25519, as Go v0.5.0's `CreatePair` and `CreateUser` family do
+  `new_user` family generate Ed25519, as Go v0.5.1's `CreatePair` and `CreateUser` family do
   (Go's pull request defaulted to ML-DSA-44 until the release; changing a default silently would
   be a breaking change here). `new_with_algorithm(role, alg)` and `from_raw_seed(role, alg, &[u8])`
   (Go's `CreatePairWithAlg`, `FromRawSeedWithAlg`) choose.
@@ -43,7 +43,7 @@ to reach Go's verdicts.
   `ErrorKind::InvalidContext`; a non-empty context on Ed25519 is `ErrorKind::ContextNotSupported`
   (Go's `ErrInvalidContext`, `ErrContextNotSupported`).
 - Constants, each defined once: `CONTEXT_CLIENT_AUTH_NONCE_V1`, `CONTEXT_LEAF_AUTH_NONCE_V1`,
-  `CONTEXT_PROXY_AUTH_NONCE_V1`, `CONTEXT_JWT_V2` (byte strings, Go's values), and
+  `CONTEXT_PROXY_AUTH_NONCE_V1` (byte strings, Go's values), and
   `MAX_CONTEXT_LENGTH`. The xkv2 sender context stays private, as in Go.
 - ML-DSA signing is hedged (32 bytes from getrandom per signature), as Go's `Sign`.
   `mldsa::KeyPair::sign_with_randomness(input, ctx, &[u8; 32])` takes FIPS 204's `rnd` from the

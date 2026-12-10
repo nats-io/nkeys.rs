@@ -248,7 +248,7 @@ fn ids_and_public_keys() {
 }
 
 /// Strict parsing holds for post-quantum strings: whitespace around a key is ignored, as Go
-/// nkeys v0.5.0 ignores it, and nothing else is: no whitespace inside, no lower case. The checks
+/// nkeys v0.5.1 ignores it, and nothing else is: no whitespace inside, no lower case. The checks
 /// ignore nothing, as Go's `IsValidPublic*Key` do not.
 #[test]
 fn post_quantum_strings_are_strict() {

@@ -1,6 +1,6 @@
 {
  "description": "Go nkeys' results, written by govectors in nats-io/nkeys.rs; see tests/data/README.md. Test-only keys.",
- "go_nkeys": "v0.5.0",
+ "go_nkeys": "v0.5.1",
  "ed25519": [
   {
    "role": "operator",

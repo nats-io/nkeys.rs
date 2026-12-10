@@ -56,7 +56,7 @@
 //! A private key is encoded with **P**. The post-quantum keys of Go nkeys v0.5 are longer; see
 //! "Post-quantum keys" below.
 //!
-//! A key is read as Go nkeys v0.5.0 reads it: whitespace around it is ignored, and what is left
+//! A key is read as Go nkeys v0.5.1 reads it: whitespace around it is ignored, and what is left
 //! must be the one canonical string of the key. The constructors and decoders that take a key
 //! string ([`KeyPair::from_seed`], [`KeyPair::from_public_key`], `XKey::from_seed`,
 //! `XKey::from_public_key`, the module-level [`from_public_key`] and [`decode_seed`], and
@@ -106,7 +106,7 @@
 //! ## Post-quantum keys
 //!
 //! With the `pq` feature, a [`KeyPair`] also holds ML-DSA-44, ML-DSA-65 or ML-DSA-87 keys
-//! (FIPS 204), in the formats of Go nkeys v0.5.0 ([nats-io/nkeys#101]): a seed is 61
+//! (FIPS 204), in the formats of Go nkeys v0.5.1 ([nats-io/nkeys#101]): a seed is 61
 //! characters, `S`, the role letter, `PQ` and the parameter (`2`, `3` or `5`), such as
 //! `SUPQ2…`; a full public key is `UPQ2…`, 2,108 to 4,156 characters; and an ID, the hash of the
 //! public key, is 60 to 111 characters. [`KeyPair::from_seed`] and [`KeyPair::from_public_key`]
@@ -216,11 +216,10 @@ pub use creds::{
 };
 #[cfg(feature = "pq")]
 pub use pq::{
-    CONTEXT_CLIENT_AUTH_NONCE_V1, CONTEXT_JWT_V2, CONTEXT_LEAF_AUTH_NONCE_V1,
-    CONTEXT_PROXY_AUTH_NONCE_V1, MAX_CONTEXT_LENGTH, check_id, decode_key, encode_public_key,
-    encode_seed, id_from_public_key, is_valid_account_id, is_valid_cluster_id, is_valid_curve_id,
-    is_valid_id, is_valid_operator_id, is_valid_server_id, is_valid_user_id,
-    match_public_key_to_id,
+    CONTEXT_CLIENT_AUTH_NONCE_V1, CONTEXT_LEAF_AUTH_NONCE_V1, CONTEXT_PROXY_AUTH_NONCE_V1,
+    MAX_CONTEXT_LENGTH, check_id, decode_key, encode_public_key, encode_seed, id_from_public_key,
+    is_valid_account_id, is_valid_cluster_id, is_valid_curve_id, is_valid_id, is_valid_operator_id,
+    is_valid_server_id, is_valid_user_id, match_public_key_to_id,
 };
 #[cfg(feature = "pq")]
 pub(crate) use pq::{fill_random, pq_public_key};
@@ -639,7 +638,7 @@ pub fn is_post_quantum_key(source: &str) -> bool {
 }
 
 /// The algorithm of a key string of any kind: a seed, a full public key, a post-quantum ID or a
-/// private key, classical or post-quantum. Go nkeys v0.5.0's `Algorithm`, with `None` where it
+/// private key, classical or post-quantum. Go nkeys v0.5.1's `Algorithm`, with `None` where it
 /// gives `AlgUnknown`. Available in every build, with or without `pq`.
 ///
 /// Only the encoding, the CRC and the header are checked, as Go checks them: canonical base32 of
@@ -663,7 +662,7 @@ pub fn algorithm(source: &str) -> Option<Algorithm> {
     pqcodec::classify(source.as_bytes()).map(|(_, alg)| alg)
 }
 
-/// The prefix byte of a key string of any kind, Go nkeys v0.5.0's `Prefix`: the role's prefix
+/// The prefix byte of a key string of any kind, Go nkeys v0.5.1's `Prefix`: the role's prefix
 /// byte for a public key or ID (such as `20 << 3` for a user), `18 << 3` for a seed of any role
 /// and `15 << 3` for a private key. `None` where Go gives `PrefixByteUnknown`. The checks are
 /// [`algorithm`]'s. Available in every build, with or without `pq`.
@@ -885,7 +884,7 @@ pub fn is_valid_public_operator_key(source: &str) -> bool {
 }
 
 /// Whether `source` is a valid encoded curve (X25519) public key: exactly 56 characters and
-/// 32 key bytes. Go nkeys' `IsValidPublicCurveKey`, which checks the length too from v0.5.0
+/// 32 key bytes. Go nkeys' `IsValidPublicCurveKey`, which checks the length too from v0.5.1
 /// (v0.4 took any payload length).
 ///
 /// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
