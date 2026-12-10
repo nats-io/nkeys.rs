@@ -210,6 +210,36 @@ fn key_pairs_take_or_refuse_post_quantum_strings_by_name() {
     );
 }
 
+/// Go nkeys v0.5.0's classical-only `Decode` and `DecodeSeed` refuse every post-quantum string
+/// with `ErrInvalidAlgorithm`. Their counterparts here, the module-level `from_public_key` and
+/// `decode_seed`, which give 32-byte keys only, refuse every one too, whatever its kind and
+/// algorithm, and with one kind per build: `PostQuantumNotEnabled` without `pq`,
+/// `IncorrectKeyType` with it.
+#[test]
+fn the_classical_only_decoders_refuse_every_post_quantum_string() {
+    let s = strings();
+    let want = if cfg!(feature = "pq") {
+        ErrorKind::IncorrectKeyType
+    } else {
+        ErrorKind::PostQuantumNotEnabled
+    };
+    for (what, source) in [
+        ("ML-DSA seed", &s.mldsa_seed),
+        ("ML-DSA public key", &s.mldsa_public),
+        ("ML-DSA ID", &s.mldsa_id),
+        ("ML-DSA private key", &s.mldsa_private),
+        ("X-Wing seed", &s.xwing_seed),
+        ("X-Wing public key", &s.xwing_public),
+        ("X-Wing ID", &s.xwing_id),
+    ] {
+        assert!(is_post_quantum_key(source), "{what}");
+        let public = nats_nkeys::from_public_key(source).unwrap_err();
+        assert_eq!(public.kind(), want, "from_public_key, {what}: {public}");
+        let seed = nats_nkeys::decode_seed(source).unwrap_err();
+        assert_eq!(seed.kind(), want, "decode_seed, {what}: {seed}");
+    }
+}
+
 #[test]
 fn key_files_and_credentials_hold_post_quantum_keys() {
     let s = strings();

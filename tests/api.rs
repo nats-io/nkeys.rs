@@ -112,6 +112,46 @@ fn generated_key_pairs_have_their_role() {
     }
 }
 
+/// Go nkeys v0.5.0's `CreatePair` and its `CreateUser` family make Ed25519 keys (only the pull
+/// request's heads before the release defaulted to ML-DSA-44). So do `KeyPair::new` and
+/// `new_user` and the like, in every build, `pq` included.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[test]
+fn default_constructors_make_ed25519_keys_as_go_v0_5_0_does() {
+    type Generate = fn() -> KeyPair;
+    let named: [Generate; 5] = [
+        KeyPair::new_user,
+        KeyPair::new_account,
+        KeyPair::new_operator,
+        KeyPair::new_server,
+        KeyPair::new_cluster,
+    ];
+    let roles = [
+        KeyPairType::User,
+        KeyPairType::Account,
+        KeyPairType::Operator,
+        KeyPairType::Server,
+        KeyPairType::Cluster,
+    ];
+    let generated = named
+        .iter()
+        .map(|new| new())
+        .chain(roles.map(|role| KeyPair::new(role).unwrap()));
+    for kp in generated {
+        assert!(matches!(kp, KeyPair::Ed25519(_)), "{kp:?}");
+        let seed = kp.seed().unwrap();
+        assert_eq!(seed.len(), 58, "{kp:?}");
+        assert!(!nats_nkeys::is_post_quantum_key(&seed), "{kp:?}");
+        assert_eq!(kp.public_key().len(), 56, "{kp:?}");
+        assert_eq!(kp.sign(b"m").unwrap().len(), ed25519::SIGNATURE_LENGTH);
+        #[cfg(feature = "pq")]
+        {
+            assert_eq!(kp.algorithm(), nats_nkeys::Algorithm::Ed25519);
+            assert_eq!(kp.id(), kp.public_key());
+        }
+    }
+}
+
 #[test]
 fn the_wrapper_is_the_ed25519_type() {
     let kp = KeyPair::from_seed(USER_SEED).unwrap();

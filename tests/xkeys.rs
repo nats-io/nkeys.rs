@@ -276,6 +276,30 @@ fn seal_and_open_round_trip() {
     assert_ne!(alice.public_key(), bob.public_key());
 }
 
+/// Go nkeys v0.5.0's `CreateCurveKeys` makes X25519 keys (only the pull request's heads before
+/// the release defaulted to X-Wing). So do `XKey::new` and `XKey::default`, with or without
+/// `xkeys-pq`: 58- and 56-character strings, sealing xkv1.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[test]
+fn new_makes_x25519_keys_as_go_v0_5_0_does() {
+    let peer = XKey::from_public_key(&XKey::new().public_key()).unwrap();
+    for key in [XKey::new(), XKey::default()] {
+        let seed = key.seed().unwrap();
+        assert!(seed.starts_with("SX") && seed.len() == 58);
+        assert!(!nats_nkeys::is_post_quantum_key(&seed));
+        let public = key.public_key();
+        assert!(public.starts_with('X') && public.len() == 56);
+        let private = key.private_key().unwrap();
+        assert!(private.starts_with('P') && private.len() == 56);
+        assert_eq!(&key.seal(b"m", &peer).unwrap()[..4], b"xkv1");
+        #[cfg(feature = "xkeys-pq")]
+        {
+            assert_eq!(key.algorithm(), nats_nkeys::Algorithm::X25519);
+            assert_eq!(key.id(), public);
+        }
+    }
+}
+
 /// Boxes to and from X peers outside the prime-order subgroup match Go's byte for byte, but for
 /// the low-order peers, which the crate refuses in both directions.
 #[test]
