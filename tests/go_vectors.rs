@@ -17,10 +17,9 @@
 //!
 //! Where Go accepts an input that the crate refuses, the case's class must be one of
 //! [`DELIBERATE`]; within a listed class the crate refuses everything Go accepts; and every class
-//! listed there must still show such a case, so the list only shrinks. [`DELIBERATE_PEERS`] lists
-//! the one class where Go seals to and opens from a peer that the crate decodes but refuses in
-//! `seal` and `open`. The crate never accepts
-//! what Go refuses, and where both accept, the results are the same.
+//! listed there must still show such a case, so the list only shrinks. [`DELIBERATE_PEERS`] does
+//! the same for the peer strings Go's `Seal` and `Open` take and the crate's `XKey` refuses. The
+//! crate never accepts what Go refuses, and where both accept, the results are the same.
 //!
 //! `NATS_NKEYS_GO_VECTORS`, if set, names another file to read instead of the committed one; the
 //! scheduled drift check uses it to run these tests against vectors written with a newer Go
@@ -37,45 +36,23 @@ const GO_VECTORS: &str = include_str!("data/go-vectors.json");
 const DELIBERATE: &[(&str, &str)] = &[
     (
         "crlf",
-        "Go's base32 drops CR and LF anywhere; the crate accepts only the canonical string",
+        "Go's FromPublicKey, FromSeed and DecodeSeed trim the whitespace around a key; the crate reads only the canonical string",
     ),
     (
-        "dangling",
-        "Go's base32 ignores a final group of 1, 3 or 6 characters",
-    ),
-    (
-        "trailing-bits",
-        "Go's base32 ignores the unused bits of the last character",
-    ),
-    (
-        "role-low-bits",
-        "Go's DecodeSeed masks the low bits of the seed's role byte",
-    ),
-    (
-        "prefix-low-bits",
-        "Go's Decode masks the low bits of the prefix byte (IsValidPublicCurveKey)",
-    ),
-    (
-        "ff-tail",
-        "Go's base32 takes byte 0xff for padding and ignores what follows it",
+        "non-alphabet",
+        "Go trims the space after the seed in non-alphabet/seed-space, as it trims all whitespace around a key; the crate reads only the canonical string",
     ),
     (
         "not-a-point",
         "the crate refuses an Ed25519 key that is not a curve point when it is parsed; Go fails it at verify",
     ),
-    (
-        "short-curve-payload",
-        "Go's IsValidPublicCurveKey checks no payload length",
-    ),
 ];
 
-/// What Go nkeys, at the version the vectors record, does with a curve peer and this crate
-/// refuses, by class, and why. The one class here is newer than the version the vectors pin; it
-/// goes when the pin moves to Go nkeys v0.5.0, which makes the same check through Go's
-/// `crypto/ecdh`.
+/// What Go nkeys' xkv1 `Seal` and `Open` accept as a peer string and this crate's
+/// `XKey::from_public_key` refuses, by class, and why.
 const DELIBERATE_PEERS: &[(&str, &str)] = &[(
-    "low-order-peer",
-    "the crate's seal and open refuse a peer whose X25519 shared secret is all zeros (RFC 7748 section 6.1); Go nkeys v0.4.18 seals to and opens from it",
+    "crlf",
+    "Go's xkv1 Seal and Open take the peer as a string and drop CR and LF anywhere in it, which its IsValidPublicCurveKey refuses; the crate's seal and open take an XKey, which XKey::from_public_key builds from the canonical string",
 )];
 
 fn go() -> Value {
@@ -117,7 +94,7 @@ fn role_byte(name: &str) -> u8 {
         "user" => 20 << 3,
         "server" => 13 << 3,
         "cluster" => 2 << 3,
-        "x25519" => 23 << 3,
+        "curve" => 23 << 3,
         other => panic!("unknown role {other}"),
     }
 }
@@ -384,47 +361,24 @@ fn parsing_agrees_with_go_but_for_the_deliberate_classes() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Malformed curve peers: Go nkeys, at the version the vectors record, refuses each in `Seal` and
-/// `Open`, but for the deliberate classes, which it accepts; the crate refuses every one of them.
-/// Low-order peers: the crate decodes them, as Go does, and refuses them in `seal` and `open`,
-/// where Go nkeys v0.4.18 accepts them ([`DELIBERATE_PEERS`]).
+/// Malformed curve peers. A peer string Go's xkv1 `Seal` and `Open` accept is one the crate's
+/// `XKey::from_public_key` (without the `xkeys` feature, the module-level `from_public_key` of a
+/// curve key) accepts too, but for the classes of [`DELIBERATE_PEERS`]; the crate accepts no peer
+/// Go refuses; and the crate's `is_valid_public_curve_key` is Go's `IsValidPublicCurveKey` on
+/// every peer. Low-order peers: Go nkeys decodes them and refuses them in `Seal` and `Open`, and
+/// so does the crate, in `seal` and `open`.
 #[test]
 fn malformed_curve_peers() {
     let go = go();
+    let deliberate: BTreeMap<&str, &str> = DELIBERATE_PEERS.iter().copied().collect();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut failures = Vec::new();
     let mut refused_by_both = 0;
     let mut low_order = 0;
     for p in go["peers"].as_array().unwrap() {
         let id = str_of(p, "id");
         let class = str_of(p, "class");
         let peer = str_of(p, "peer");
-        if class == "low-order-peer" {
-            // While the class is listed, Go seals and opens; once a Go release makes the check,
-            // removing the entry is the whole change, and Go must refuse both.
-            if let Some((_, why)) = DELIBERATE_PEERS.iter().find(|(c, _)| *c == class) {
-                assert!(
-                    p["seal_ok"] == true && p["open_ok"] == true,
-                    "{id}: Go nkeys {} refuses it, so class {class} ({why}) can go",
-                    go_nkeys(&go)
-                );
-            } else {
-                assert!(
-                    p["seal_ok"] != true && p["open_ok"] != true,
-                    "{id}: Go nkeys {} accepts it, but class {class} is not listed",
-                    go_nkeys(&go)
-                );
-            }
-            assert!(p["is_valid_public_curve_key"] == true, "{id}");
-            #[cfg(feature = "xkeys")]
-            low_order_peer_is_refused(&go, peer);
-            #[cfg(not(feature = "xkeys"))]
-            assert!(nats_nkeys::is_valid_public_curve_key(peer), "{id}");
-            low_order += 1;
-            continue;
-        }
-        #[cfg(feature = "xkeys")]
-        let ours = nats_nkeys::XKey::from_public_key(peer).is_ok();
-        #[cfg(not(feature = "xkeys"))]
-        let ours = nats_nkeys::is_valid_public_curve_key(peer);
         let go_accepts = p["seal_ok"] == true;
         assert_eq!(
             go_accepts,
@@ -432,20 +386,52 @@ fn malformed_curve_peers() {
             "{id}: Go nkeys {}'s Seal and Open agree",
             go_nkeys(&go)
         );
-        assert_eq!(go_accepts, p["is_valid_public_curve_key"] == true, "{id}");
+        assert_eq!(
+            nats_nkeys::is_valid_public_curve_key(peer),
+            p["is_valid_public_curve_key"] == true,
+            "{id}: is_valid_public_curve_key is Go's IsValidPublicCurveKey"
+        );
+        if class == "low-order-peer" {
+            assert!(
+                !go_accepts,
+                "{id}: Go nkeys {} seals to a low-order peer",
+                go_nkeys(&go)
+            );
+            assert!(p["is_valid_public_curve_key"] == true, "{id}");
+            #[cfg(feature = "xkeys")]
+            low_order_peer_is_refused(&go, peer);
+            low_order += 1;
+            continue;
+        }
+        #[cfg(feature = "xkeys")]
+        let ours = nats_nkeys::XKey::from_public_key(peer).is_ok();
+        #[cfg(not(feature = "xkeys"))]
+        let ours = nats_nkeys::from_public_key(peer).is_ok_and(|(prefix, _)| prefix == 23 << 3);
+        match (go_accepts, ours) {
+            (true, true) => {}
+            (false, false) => refused_by_both += 1,
+            (false, true) => failures.push(format!("{id}: the crate accepts a peer Go refuses")),
+            (true, false) => match deliberate.get_key_value(class) {
+                Some((k, _)) => {
+                    seen.insert(k);
+                }
+                None => failures.push(format!(
+                    "{id}: Go accepts a peer the crate refuses, class {class} not listed"
+                )),
+            },
+        }
         if class == "canonical" {
             assert!(go_accepts && ours, "{id}");
-        } else if go_accepts {
-            assert!(!ours, "{id}: the crate accepts a non-canonical peer");
-            assert!(
-                DELIBERATE.iter().any(|(c, _)| *c == class),
-                "{id}: class {class} not listed"
-            );
-        } else {
-            assert!(!ours, "{id}: the crate accepts what Go refuses");
-            refused_by_both += 1;
         }
     }
+    for (class, why) in DELIBERATE_PEERS {
+        if !seen.contains(class) {
+            failures.push(format!(
+                "deliberate peer class {class} ({why}) has no peer where Go and the crate differ"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(refused_by_both >= 10);
     assert_eq!(low_order, 14, "every low-order peer encoding is recorded");
 }

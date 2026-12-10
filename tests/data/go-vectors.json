@@ -1,6 +1,6 @@
 {
  "description": "Go nkeys' results, written by govectors in nats-io/nkeys.rs; see tests/data/README.md. Test-only keys.",
- "go_nkeys": "v0.4.18",
+ "go_nkeys": "v0.5.0",
  "ed25519": [
   {
    "role": "operator",
@@ -1389,7 +1389,7 @@
    "input_hex": "58445a3543485a4d5a4b4555585159545a41534650414d544c41584d554c37425542363259475532474f51344e4a47363432335348584e48",
    "from_public_key": {
     "ok": true,
-    "role": "x25519",
+    "role": "curve",
     "public_key": "XDZ5CHZMZKEUXQYTZASFPAMTLAXMUL7BUB62YGU2GOQ4NJG6423SHXNH",
     "key": "f3d11f2cca894bc313c824578193582eca2fe1a07dac1a9a33a1c6a4dee6b723"
    },
@@ -1416,12 +1416,12 @@
    },
    "from_seed": {
     "ok": true,
-    "role": "x25519",
+    "role": "curve",
     "public_key": "XDZ5CHZMZKEUXQYTZASFPAMTLAXMUL7BUB62YGU2GOQ4NJG6423SHXNH"
    },
    "decode_seed": {
     "ok": true,
-    "role": "x25519",
+    "role": "curve",
     "key": "68b628d4d86577b87f3ba32cb5ee8fef6703584d8905fe61072a84b44f5de03f"
    },
    "is_valid_public_key": false,
@@ -1448,8 +1448,8 @@
    "decode_seed": {
     "ok": false
    },
-   "is_valid_public_key": true,
-   "is_valid_public_user_key": true,
+   "is_valid_public_key": false,
+   "is_valid_public_user_key": false,
    "is_valid_public_account_key": false,
    "is_valid_public_server_key": false,
    "is_valid_public_cluster_key": false,
@@ -1472,8 +1472,8 @@
    "decode_seed": {
     "ok": false
    },
-   "is_valid_public_key": true,
-   "is_valid_public_user_key": true,
+   "is_valid_public_key": false,
+   "is_valid_public_user_key": false,
    "is_valid_public_account_key": false,
    "is_valid_public_server_key": false,
    "is_valid_public_cluster_key": false,
@@ -1485,10 +1485,7 @@
    "class": "crlf",
    "input_hex": "55423659345259545a4150415634344f483350590a32494d4a33324558335543585943514a4a425847374159463644564c4b4b573552474b42",
    "from_public_key": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB",
-    "key": "7d8e4713c81e0af38e3edf8d2189de897dd057c0a09486e6f8305f0eab52add8"
+    "ok": false
    },
    "from_seed": {
     "ok": false
@@ -1496,8 +1493,8 @@
    "decode_seed": {
     "ok": false
    },
-   "is_valid_public_key": true,
-   "is_valid_public_user_key": true,
+   "is_valid_public_key": false,
+   "is_valid_public_user_key": false,
    "is_valid_public_account_key": false,
    "is_valid_public_server_key": false,
    "is_valid_public_cluster_key": false,
@@ -1520,8 +1517,8 @@
    "decode_seed": {
     "ok": false
    },
-   "is_valid_public_key": true,
-   "is_valid_public_user_key": true,
+   "is_valid_public_key": false,
+   "is_valid_public_user_key": false,
    "is_valid_public_account_key": false,
    "is_valid_public_server_key": false,
    "is_valid_public_cluster_key": false,
@@ -1586,14 +1583,10 @@
     "ok": false
    },
    "from_seed": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB"
+    "ok": false
    },
    "decode_seed": {
-    "ok": true,
-    "role": "user",
-    "key": "47c2678372d488c327fc899a62faaab1d69a18db87250f8877302cca44943d23"
+    "ok": false
    },
    "is_valid_public_key": false,
    "is_valid_public_user_key": false,
@@ -1608,10 +1601,7 @@
    "class": "dangling",
    "input_hex": "55423659345259545a4150415634344f4833505932494d4a33324558335543585943514a4a425847374159463644564c4b4b573552474b4241",
    "from_public_key": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB",
-    "key": "7d8e4713c81e0af38e3edf8d2189de897dd057c0a09486e6f8305f0eab52add8"
+    "ok": false
    },
    "from_seed": {
     "ok": false
@@ -1619,8 +1609,8 @@
    "decode_seed": {
     "ok": false
    },
-   "is_valid_public_key": true,
-   "is_valid_public_user_key": true,
+   "is_valid_public_key": false,
+   "is_valid_public_user_key": false,
    "is_valid_public_account_key": false,
    "is_valid_public_server_key": false,
    "is_valid_public_cluster_key": false,
@@ -1632,10 +1622,7 @@
    "class": "dangling",
    "input_hex": "55423659345259545a4150415634344f4833505932494d4a33324558335543585943514a4a425847374159463644564c4b4b573552474b4251",
    "from_public_key": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB",
-    "key": "7d8e4713c81e0af38e3edf8d2189de897dd057c0a09486e6f8305f0eab52add8"
+    "ok": false
    },
    "from_seed": {
     "ok": false
@@ -1643,8 +1630,8 @@
    "decode_seed": {
     "ok": false
    },
-   "is_valid_public_key": true,
-   "is_valid_public_user_key": true,
+   "is_valid_public_key": false,
+   "is_valid_public_user_key": false,
    "is_valid_public_account_key": false,
    "is_valid_public_server_key": false,
    "is_valid_public_cluster_key": false,
@@ -1656,10 +1643,7 @@
    "class": "dangling",
    "input_hex": "55423659345259545a4150415634344f4833505932494d4a33324558335543585943514a4a425847374159463644564c4b4b573552474b42414141",
    "from_public_key": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB",
-    "key": "7d8e4713c81e0af38e3edf8d2189de897dd057c0a09486e6f8305f0eab52add8"
+    "ok": false
    },
    "from_seed": {
     "ok": false
@@ -1667,8 +1651,8 @@
    "decode_seed": {
     "ok": false
    },
-   "is_valid_public_key": true,
-   "is_valid_public_user_key": true,
+   "is_valid_public_key": false,
+   "is_valid_public_user_key": false,
    "is_valid_public_account_key": false,
    "is_valid_public_server_key": false,
    "is_valid_public_cluster_key": false,
@@ -1680,10 +1664,7 @@
    "class": "dangling",
    "input_hex": "55423659345259545a4150415634344f4833505932494d4a33324558335543585943514a4a425847374159463644564c4b4b573552474b42414141414141",
    "from_public_key": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB",
-    "key": "7d8e4713c81e0af38e3edf8d2189de897dd057c0a09486e6f8305f0eab52add8"
+    "ok": false
    },
    "from_seed": {
     "ok": false
@@ -1691,8 +1672,8 @@
    "decode_seed": {
     "ok": false
    },
-   "is_valid_public_key": true,
-   "is_valid_public_user_key": true,
+   "is_valid_public_key": false,
+   "is_valid_public_user_key": false,
    "is_valid_public_account_key": false,
    "is_valid_public_server_key": false,
    "is_valid_public_cluster_key": false,
@@ -1707,14 +1688,10 @@
     "ok": false
    },
    "from_seed": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB"
+    "ok": false
    },
    "decode_seed": {
-    "ok": true,
-    "role": "user",
-    "key": "47c2678372d488c327fc899a62faaab1d69a18db87250f8877302cca44943d23"
+    "ok": false
    },
    "is_valid_public_key": false,
    "is_valid_public_user_key": false,
@@ -1732,14 +1709,10 @@
     "ok": false
    },
    "from_seed": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB"
+    "ok": false
    },
    "decode_seed": {
-    "ok": true,
-    "role": "user",
-    "key": "47c2678372d488c327fc899a62faaab1d69a18db87250f8877302cca44943d23"
+    "ok": false
    },
    "is_valid_public_key": false,
    "is_valid_public_user_key": false,
@@ -1757,14 +1730,10 @@
     "ok": false
    },
    "from_seed": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB"
+    "ok": false
    },
    "decode_seed": {
-    "ok": true,
-    "role": "user",
-    "key": "47c2678372d488c327fc899a62faaab1d69a18db87250f8877302cca44943d23"
+    "ok": false
    },
    "is_valid_public_key": false,
    "is_valid_public_user_key": false,
@@ -1782,14 +1751,10 @@
     "ok": false
    },
    "from_seed": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB"
+    "ok": false
    },
    "decode_seed": {
-    "ok": true,
-    "role": "user",
-    "key": "47c2678372d488c327fc899a62faaab1d69a18db87250f8877302cca44943d23"
+    "ok": false
    },
    "is_valid_public_key": false,
    "is_valid_public_user_key": false,
@@ -1807,14 +1772,10 @@
     "ok": false
    },
    "from_seed": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB"
+    "ok": false
    },
    "decode_seed": {
-    "ok": true,
-    "role": "user",
-    "key": "47c2678372d488c327fc899a62faaab1d69a18db87250f8877302cca44943d23"
+    "ok": false
    },
    "is_valid_public_key": false,
    "is_valid_public_user_key": false,
@@ -1832,14 +1793,10 @@
     "ok": false
    },
    "from_seed": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB"
+    "ok": false
    },
    "decode_seed": {
-    "ok": true,
-    "role": "user",
-    "key": "47c2678372d488c327fc899a62faaab1d69a18db87250f8877302cca44943d23"
+    "ok": false
    },
    "is_valid_public_key": false,
    "is_valid_public_user_key": false,
@@ -1910,7 +1867,7 @@
    "is_valid_public_server_key": false,
    "is_valid_public_cluster_key": false,
    "is_valid_public_operator_key": false,
-   "is_valid_public_curve_key": true
+   "is_valid_public_curve_key": false
   },
   {
    "id": "ff-tail/seed-5",
@@ -1941,14 +1898,10 @@
     "ok": false
    },
    "from_seed": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB"
+    "ok": false
    },
    "decode_seed": {
-    "ok": true,
-    "role": "user",
-    "key": "47c2678372d488c327fc899a62faaab1d69a18db87250f8877302cca44943d23"
+    "ok": false
    },
    "is_valid_public_key": false,
    "is_valid_public_user_key": false,
@@ -1966,14 +1919,10 @@
     "ok": false
    },
    "from_seed": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB"
+    "ok": false
    },
    "decode_seed": {
-    "ok": true,
-    "role": "user",
-    "key": "47c2678372d488c327fc899a62faaab1d69a18db87250f8877302cca44943d23"
+    "ok": false
    },
    "is_valid_public_key": false,
    "is_valid_public_user_key": false,
@@ -1991,14 +1940,10 @@
     "ok": false
    },
    "from_seed": {
-    "ok": true,
-    "role": "user",
-    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB"
+    "ok": false
    },
    "decode_seed": {
-    "ok": true,
-    "role": "user",
-    "key": "47c2678372d488c327fc899a62faaab1d69a18db87250f8877302cca44943d23"
+    "ok": false
    },
    "is_valid_public_key": false,
    "is_valid_public_user_key": false,
@@ -2142,10 +2087,14 @@
     "ok": false
    },
    "from_seed": {
-    "ok": false
+    "ok": true,
+    "role": "user",
+    "public_key": "UB6Y4RYTZAPAV44OH3PY2IMJ32EX3UCXYCQJJBXG7AYF6DVLKKW5RGKB"
    },
    "decode_seed": {
-    "ok": false
+    "ok": true,
+    "role": "user",
+    "key": "47c2678372d488c327fc899a62faaab1d69a18db87250f8877302cca44943d23"
    },
    "is_valid_public_key": false,
    "is_valid_public_user_key": false,
@@ -2342,7 +2291,7 @@
    "is_valid_public_server_key": false,
    "is_valid_public_cluster_key": false,
    "is_valid_public_operator_key": false,
-   "is_valid_public_curve_key": true
+   "is_valid_public_curve_key": false
   },
   {
    "id": "small-order/0-sign-0",
@@ -2764,7 +2713,7 @@
    "input_hex": "584141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414150514e",
    "from_public_key": {
     "ok": true,
-    "role": "x25519",
+    "role": "curve",
     "public_key": "XAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPQN",
     "key": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -2812,9 +2761,9 @@
    "id": "length-57",
    "class": "dangling",
    "peer": "XDZ5CHZMZKEUXQYTZASFPAMTLAXMUL7BUB62YGU2GOQ4NJG6423SHXNHX",
-   "seal_ok": true,
-   "open_ok": true,
-   "is_valid_public_curve_key": true
+   "seal_ok": false,
+   "open_ok": false,
+   "is_valid_public_curve_key": false
   },
   {
    "id": "length-58",
@@ -2860,9 +2809,9 @@
    "id": "appended-A",
    "class": "dangling",
    "peer": "XDZ5CHZMZKEUXQYTZASFPAMTLAXMUL7BUB62YGU2GOQ4NJG6423SHXNHA",
-   "seal_ok": true,
-   "open_ok": true,
-   "is_valid_public_curve_key": true
+   "seal_ok": false,
+   "open_ok": false,
+   "is_valid_public_curve_key": false
   },
   {
    "id": "appended-AA",
@@ -2876,9 +2825,9 @@
    "id": "appended-AAAAAA",
    "class": "dangling",
    "peer": "XDZ5CHZMZKEUXQYTZASFPAMTLAXMUL7BUB62YGU2GOQ4NJG6423SHXNHAAAAAA",
-   "seal_ok": true,
-   "open_ok": true,
-   "is_valid_public_curve_key": true
+   "seal_ok": false,
+   "open_ok": false,
+   "is_valid_public_curve_key": false
   },
   {
    "id": "lf-end",
@@ -2886,7 +2835,7 @@
    "peer": "XDZ5CHZMZKEUXQYTZASFPAMTLAXMUL7BUB62YGU2GOQ4NJG6423SHXNH\n",
    "seal_ok": true,
    "open_ok": true,
-   "is_valid_public_curve_key": true
+   "is_valid_public_curve_key": false
   },
   {
    "id": "crlf-end",
@@ -2894,7 +2843,7 @@
    "peer": "XDZ5CHZMZKEUXQYTZASFPAMTLAXMUL7BUB62YGU2GOQ4NJG6423SHXNH\r\n",
    "seal_ok": true,
    "open_ok": true,
-   "is_valid_public_curve_key": true
+   "is_valid_public_curve_key": false
   },
   {
    "id": "cr-middle",
@@ -2902,7 +2851,7 @@
    "peer": "XDZ5CHZMZKEUXQYTZASFPAMTLAXM\rUL7BUB62YGU2GOQ4NJG6423SHXNH",
    "seal_ok": true,
    "open_ok": true,
-   "is_valid_public_curve_key": true
+   "is_valid_public_curve_key": false
   },
   {
    "id": "user-public",
@@ -2924,112 +2873,112 @@
    "id": "low-order/u-0-bit255-0",
    "class": "low-order-peer",
    "peer": "XAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPQN",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/u-0-bit255-1",
    "class": "low-order-peer",
    "peer": "XAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBNU4",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/u-1-bit255-0",
    "class": "low-order-peer",
    "peer": "XAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6CU",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/u-1-bit255-1",
    "class": "low-order-peer",
    "peer": "XAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIB4GF",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/u-p-minus-1-bit255-0",
    "class": "low-order-peer",
    "peer": "XDWP77777777777777777777777777777777777777777777777X6DJX",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/u-p-minus-1-bit255-1",
    "class": "low-order-peer",
    "peer": "XDWP7777777777777777777777777777777777777777777777777BNG",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/order-8-a-bit255-0",
    "class": "low-order-peer",
    "peer": "XDQOW6T4HNA3RLQWK3R7V4M7YRVNUCMN5OODFMP5QZRAKFS7JG4AAXLC",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/order-8-a-bit255-1",
    "class": "low-order-peer",
    "peer": "XDQOW6T4HNA3RLQWK3R7V4M7YRVNUCMN5OODFMP5QZRAKFS7JG4IBVPT",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/order-8-b-bit255-0",
    "class": "low-order-peer",
    "peer": "XBPZZFN4UNIIYJFR2CYVLHED55NQIRC4YRMBZDUG3ARE5XOQT4IVPWKT",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/order-8-b-bit255-1",
    "class": "low-order-peer",
    "peer": "XBPZZFN4UNIIYJFR2CYVLHED55NQIRC4YRMBZDUG3ARE5XOQT4I5OUOC",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/u-0-plus-p-bit255-0",
    "class": "low-order-peer",
    "peer": "XDW777777777777777777777777777777777777777777777777X6S3O",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/u-0-plus-p-bit255-1",
    "class": "low-order-peer",
    "peer": "XDW77777777777777777777777777777777777777777777777777Q77",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/u-1-plus-p-bit255-0",
    "class": "low-order-peer",
    "peer": "XDXP77777777777777777777777777777777777777777777777X7AMF",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   },
   {
    "id": "low-order/u-1-plus-p-bit255-1",
    "class": "low-order-peer",
    "peer": "XDXP7777777777777777777777777777777777777777777777776CIU",
-   "seal_ok": true,
-   "open_ok": true,
+   "seal_ok": false,
+   "open_ok": false,
    "is_valid_public_curve_key": true
   }
  ],

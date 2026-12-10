@@ -108,9 +108,9 @@ then).
 ## Go nkeys' vectors
 
 `go-vectors.json` holds what Go nkeys computes, written by the generator in `govectors/`, whose
-`go.mod` pins the Go nkeys version (the file records it under `go_nkeys`). Every key and nonce
-comes from a fixed byte stream through Go nkeys' `*WithRand` functions, so the generator writes
-the same file byte for byte:
+`go.mod` pins the Go nkeys version, v0.5.0 (the file records it under `go_nkeys`), and the Go
+version, 1.27.0, which v0.5.0 needs. Every key and nonce comes from a fixed byte stream through Go
+nkeys' `*WithRand` functions, so the generator writes the same file byte for byte:
 
 ```sh
 cd govectors && go run . > ../tests/data/go-vectors.json
@@ -129,7 +129,7 @@ writes the file again and commits it. The file holds:
 - parse cases, each with its class: Go's `FromPublicKey`, `FromSeed`, `DecodeSeed` and
   `IsValidPublic*Key` results;
 - malformed curve peers (every wrong length, a seed, characters appended, line endings), with
-  whether Go's `Seal` and `Open` accept them;
+  whether Go's `Seal`, `Open` and `IsValidPublicCurveKey` accept them;
 - the 14 low-order curve peer encodings (class `low-order-peer`), whose X25519 shared secret
   with any key is all zeros, with whether Go's `Seal` and `Open` accept them;
 - the Ed25519 edge vectors below, with Go's `crypto/ed25519` verdict and Go nkeys' (parse the key,
@@ -141,32 +141,30 @@ everything Go accepts; and each listed class must still occur:
 
 | Class | Why Go accepts it and the crate refuses it |
 |---|---|
-| `crlf` | Go's base32 drops CR and LF anywhere; the crate accepts only the canonical string |
-| `dangling` | Go's base32 ignores a final group of 1, 3 or 6 characters |
-| `trailing-bits` | Go's base32 ignores the unused bits of the last character |
-| `role-low-bits` | Go's `DecodeSeed` masks the low bits of a seed's role byte |
-| `prefix-low-bits` | Go's `Decode` masks the low bits of the prefix byte (`IsValidPublicCurveKey`) |
-| `ff-tail` | Go's base32 takes byte `0xff` for padding and ignores what follows |
+| `crlf` | Go's `FromPublicKey`, `FromSeed` and `DecodeSeed` trim the whitespace around a key (`lf-end`, `crlf-end`, `cr-start`, `seed-lf-end`, `seed-crlf-end`); the crate reads only the canonical string. Both refuse a line ending inside a key |
+| `non-alphabet` | Go trims the space after the seed in `non-alphabet/seed-space`, as it trims all whitespace around a key; the crate reads only the canonical string |
 | `not-a-point` | the crate refuses an Ed25519 key that is not a curve point when parsing it; Go fails it at verify |
-| `short-curve-payload` | Go's `IsValidPublicCurveKey` checks no payload length |
 
-One class differs in an operation rather than in parsing, and is newer than the Go nkeys version
-the vectors pin; it goes when the pin moves to Go nkeys v0.5.0, which makes the same check (its
-xkv1 `Seal` and `Open` compute the shared secret with Go's `crypto/ecdh`, which refuses an
-all-zero one):
+For the malformed curve peers the harness compares Go's `Seal` and `Open`, which take the peer as
+a string, with `XKey::from_public_key` (without the `xkeys` feature, the module-level
+`from_public_key` of a curve key): the crate accepts no peer Go refuses, and where Go accepts one
+the crate refuses, the class is listed. It also requires the crate's `is_valid_public_curve_key`
+to give Go's `IsValidPublicCurveKey` on every peer.
 
-| Class | Why Go accepts it and the crate refuses it |
+| Class | Why Go's `Seal` and `Open` accept the peer and the crate refuses it |
 |---|---|
-| `low-order-peer` | the crate's `seal` and `open` refuse a peer whose X25519 shared secret is all zeros, the check of RFC 7748 section 6.1; Go nkeys v0.4.18 seals to and opens from it. The crate decodes the key, as Go does |
+| `crlf` | Go's xkv1 `Seal` and `Open` drop CR and LF anywhere in the peer string (`lf-end`, `crlf-end`, `cr-middle`), which its own `IsValidPublicCurveKey` refuses; `XKey::from_public_key` reads only the canonical string |
 
-`govectors` uses the `Encode` and `EncodeSeed` signatures of Go nkeys v0.4.18. Go nkeys v0.5.0
-keeps them (its algorithm-aware codecs are new `*WithAlg` functions), so the generator builds
-against v0.5.0 unchanged, with Go 1.27, which v0.5.0 needs. Moving the pin to v0.5.0 changes the
-file, and with it this harness: v0.5.0 names the curve role `curve` rather than `x25519`, its
-parsing is canonical but for the whitespace it trims around a key, and its xkv1 `Seal` and `Open`
-still drop CR and LF anywhere in a peer key, which its `IsValidPublicCurveKey` refuses. Then
-`low-order-peer` comes out of `DELIBERATE_PEERS` in `tests/go_vectors.rs`, which checks that Go
-refuses those peers.
+Go nkeys v0.5.0 refuses the low-order peers in its xkv1 `Seal` and `Open`, which compute the
+shared secret with Go's `crypto/ecdh`, as the crate's `seal` and `open` refuse them (the check of
+RFC 7748 section 6.1); both decode the key. Go nkeys v0.4.18, the version the vectors pinned
+before, sealed to and opened from them, and the harness listed the class until the pin moved.
+
+The pin moved from v0.4.18 to v0.5.0 with no change to the generator: v0.5.0 keeps v0.4.18's
+`Encode` and `EncodeSeed` (its algorithm-aware codecs are new `*WithAlg` functions). Six classes
+of v0.4.18's leniency left the list with it, since v0.5.0 refuses them as the crate does:
+`dangling`, `trailing-bits`, `role-low-bits`, `prefix-low-bits`, `ff-tail` and
+`short-curve-payload`. v0.5.0 also names the curve role `curve` where v0.4.18 wrote `x25519`.
 
 ## Go nkeys' post-quantum vectors
 

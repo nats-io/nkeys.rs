@@ -318,10 +318,10 @@ pre-releases); the workaround goes when a stable crypto_box release has the fix.
 shared secret with the key is all zeros, with `ErrorKind::InvalidPeerKey`. That is the check of
 RFC 7748 section 6.1, which libsodium and Go's `crypto/ecdh` make. Every low-order point, on the
 curve or its twist and in any encoding, fails it, and no key made from a seed does. The check is
-made on the computed secret, in constant time. It is the one difference from Go nkeys v0.4.18 in
-`seal` and `open`: v0.4.18 seals to and opens from such a peer. Go nkeys v0.5.0 makes the same
-check (its xkv1 `Seal` and `Open` compute the shared secret with Go's `crypto/ecdh`), so the
-difference is with v0.4.x only; the crate's Go vectors still pin v0.4.18.
+made on the computed secret, in constant time. Go nkeys v0.5.0 makes the same check (its xkv1
+`Seal` and `Open` compute the shared secret with Go's `crypto/ecdh`), and the crate's Go vectors
+show both refusing all 14 low-order encodings; Go nkeys v0.4.x seals to and opens from such a
+peer.
 
 **Not FIPS.** X25519 is not a FIPS-approved algorithm, so xkv1 is never FIPS-approved, whatever
 library computes it.
@@ -666,14 +666,14 @@ cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summa
   (`tests/data/deviations.txt`). Without the `xkeys` feature it does not run the curve key pair
   cases, which need `XKey`.
 - **Go nkeys' vectors** (`tests/go_vectors.rs`), written by the Go program in `govectors/` with
-  the Go nkeys version its `go.mod` pins: keys, signatures and sealed payloads byte for byte, and
-  parsing, where Go accepts what the crate refuses only in the listed deliberate classes (line
-  endings, extra characters, unused bits, masked low bits, bytes after a `0xff`, curve keys
-  without a length check, and keys that are not curve points), and in one operation class: Go
-  nkeys v0.4.18 seals to and opens from low-order peers, which the crate decodes and then refuses
-  in `seal` and `open`. CI writes the file again and
-  fails if it differs; a weekly read-only job writes it with the latest Go nkeys release and
-  fails, with the diff, if anything changes, so a maintainer can bump the pin by hand.
+  the Go nkeys version its `go.mod` pins, v0.5.0: keys, signatures and sealed payloads byte for
+  byte, and parsing, where Go accepts what the crate refuses only in the listed deliberate
+  classes (whitespace around a key, which Go trims, and Ed25519 keys that are not curve points),
+  and malformed curve peers, where Go's xkv1 `Seal` and `Open` also drop CR and LF inside a peer
+  string, which the crate refuses. Both refuse the 14 low-order peers in `seal` and `open`. CI
+  writes the file again and fails if it differs; a weekly read-only job writes it with the latest
+  Go nkeys release and fails, with the diff, if anything changes, so a maintainer can bump the
+  pin by hand.
 - **The `nkeys` crate** (`tests/differential.rs`), version 0.4.5, as a dev-dependency: the same
   seeds, public keys, signatures and boxes for random keys, each opening the other's, and every
   parse on which the two disagree in a known class.

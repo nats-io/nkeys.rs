@@ -6,8 +6,8 @@ All notable changes to nats-nkeys are recorded here.
 
 - `XKey::seal`, `XKey::seal_with_nonce` and `XKey::open` refuse a peer, the recipient or the
   sender, for which the all-zero check of RFC 7748 section 6.1 fails, with
-  `ErrorKind::InvalidPeerKey`; Go nkeys v0.4.18 accepts it. Every low-order point fails the
-  check, and no key made from a seed does. `XKey::from_public_key` accepts any 32-byte `X` key.
+  `ErrorKind::InvalidPeerKey`, as Go nkeys v0.5.0 does; v0.4.18 accepts it. Every low-order
+  point fails the check, and no key made from a seed does. `XKey::from_public_key` accepts any 32-byte `X` key.
 - Every build recognises the post-quantum key strings of Go nkeys v0.5.0 (nats-io/nkeys#101), which
   Go generates on request and reads wherever it reads a key. `parse_decorated_jwt` never returns a
   post-quantum seed as the JWT. `parse_key_file` and `read_key_file` find post-quantum seeds and

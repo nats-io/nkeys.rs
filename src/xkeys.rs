@@ -242,8 +242,8 @@ impl XKey {
     /// version `xkv1`; and [`InvalidPeerKey`](crate::error::ErrorKind::InvalidPeerKey) if
     /// `sender`'s X25519 shared secret with this key is all zeros, the check of RFC 7748
     /// section 6.1, which every low-order point fails and no key made from a seed does.
-    /// Go nkeys v0.4.18 opens such a message; Go's `crypto/ecdh`, and libsodium, refuse the
-    /// shared secret.
+    /// Go nkeys v0.5.0 refuses it too, through Go's `crypto/ecdh`, as libsodium does; v0.4.18
+    /// opens such a message.
     ///
     /// An X-Wing key opens xkv2 messages from an X-Wing sender: it fails with
     /// [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload) if `input` is shorter than
@@ -345,7 +345,8 @@ impl XKey {
     /// only a public key, and with [`InvalidPeerKey`](crate::error::ErrorKind::InvalidPeerKey)
     /// if `recipient`'s X25519 shared secret with this key is all zeros, the check of RFC 7748
     /// section 6.1, which every low-order point fails and no key made from a seed does. Go nkeys
-    /// v0.4.18 seals to such a key; Go's `crypto/ecdh`, and libsodium, refuse the shared secret.
+    /// v0.5.0 refuses it too, through Go's `crypto/ecdh`, as libsodium does; v0.4.18 seals to such a
+    /// key.
     pub fn seal_with_nonce(
         &self,
         input: &[u8],
