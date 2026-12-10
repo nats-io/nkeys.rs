@@ -159,11 +159,13 @@ impl KeyPair {
 
     /// Builds a key pair from an encoded seed, such as `SUAM…`.
     ///
-    /// Only the canonical encoding is accepted: exactly 58 characters, upper case, no padding
-    /// and no line ending. Refuses a curve seed (`SX…`) with
+    /// Whitespace around the seed is ignored, as Go nkeys' `FromSeed` ignores it; what is left
+    /// must be the canonical encoding: exactly 58 characters, upper case, no padding and no
+    /// whitespace inside. Refuses a curve seed (`SX…`) with
     /// [`IncorrectKeyType`](crate::error::ErrorKind): use `XKey::from_seed` under the `xkeys`
     /// feature.
     pub fn from_seed(source: &str) -> Result<KeyPair> {
+        let source = crate::trim_key(source);
         let mut raw = Zeroizing::new([0u8; codec::RAW_SEED_LEN]);
         let kp_type = codec::decode_ed25519_seed(source.as_bytes(), &mut raw)
             .map_err(|e| crate::seed_error(e, source.len()))?;
@@ -173,10 +175,12 @@ impl KeyPair {
     /// Builds a public-only key pair from an encoded public key, such as `UAB3…`, which can
     /// verify signatures but not sign.
     ///
-    /// Only the canonical encoding is accepted. Refuses a curve key (`X…`) with
+    /// Whitespace around the key is ignored, as Go nkeys' `FromPublicKey` ignores it; what is
+    /// left must be the canonical encoding. Refuses a curve key (`X…`) with
     /// [`IncorrectKeyType`](crate::error::ErrorKind), and an Ed25519 key that is small-order or
     /// not a curve point with [`VerifyError`](crate::error::ErrorKind).
     pub fn from_public_key(source: &str) -> Result<KeyPair> {
+        let source = crate::trim_key(source);
         let mut key = [0u8; 32];
         let kp_type = codec::decode_ed25519_public_key(source.as_bytes(), &mut key)
             .map_err(|e| crate::public_key_error(e, source.len()))?;

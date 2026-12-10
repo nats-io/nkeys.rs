@@ -256,6 +256,75 @@ fn module_level_from_public_key_takes_curve_keys_unchecked() {
     assert!(!is_valid_public_user_key(CURVE_PUBLIC));
 }
 
+/// Whitespace around a key is ignored, as Go nkeys v0.5.0's `FromSeed`, `FromPublicKey` and
+/// `DecodeSeed` ignore it (`bytes.TrimSpace`, `strings.TrimSpace`: Unicode white space), and the
+/// key is the one of the canonical string, byte for byte. Whitespace inside a key is refused, and
+/// the checks, as Go's `IsValidPublic*Key`, ignore none.
+#[test]
+fn whitespace_around_a_key_is_ignored() {
+    let canonical_seed = KeyPair::from_seed(USER_SEED).unwrap();
+    let pads = [
+        ("", "\n"),
+        ("", "\r\n"),
+        ("\n", ""),
+        (" ", " "),
+        ("\t", "\u{b}\u{c}"),
+        // Unicode white space Go's unicode.IsSpace counts too: NEL, NBSP, ideographic space.
+        ("\u{85}", "\u{a0}"),
+        ("\u{3000}", "\u{2028}"),
+    ];
+    for (before, after) in pads {
+        let seed = format!("{before}{USER_SEED}{after}");
+        let kp = KeyPair::from_seed(&seed).unwrap();
+        assert_eq!(&*kp.seed().unwrap(), USER_SEED, "{seed:?}");
+        assert_eq!(kp.public_key(), USER_PUBLIC);
+        assert_eq!(kp.sign(b"m").unwrap(), canonical_seed.sign(b"m").unwrap());
+        assert_eq!(
+            ed25519::KeyPair::from_seed(&seed).unwrap().public_key(),
+            USER_PUBLIC
+        );
+        assert_eq!(decode_seed(&seed).unwrap(), (20 << 3, RFC8032_SEED));
+
+        let public = format!("{before}{USER_PUBLIC}{after}");
+        assert_eq!(
+            KeyPair::from_public_key(&public).unwrap().public_key(),
+            USER_PUBLIC
+        );
+        assert_eq!(
+            ed25519::KeyPair::from_public_key(&public)
+                .unwrap()
+                .public_key(),
+            USER_PUBLIC
+        );
+        assert_eq!(from_public_key(&public).unwrap(), (20 << 3, RFC8032_PUBLIC));
+        // The checks are Go's IsValidPublic*Key, which trim nothing.
+        assert!(!is_valid_public_key(&public));
+        assert!(!is_valid_public_user_key(&public));
+        assert!(check_public_key(&public, KeyPairType::User).is_err());
+    }
+    // Inside a key, whitespace is refused, line endings included; so are characters that look
+    // blank but are not Unicode white space (zero width space, byte order mark).
+    for inside in [
+        format!("{}\n{}", &USER_SEED[..30], &USER_SEED[30..]),
+        format!("{} {}", &USER_SEED[..2], &USER_SEED[2..]),
+        format!("{USER_SEED}\u{200b}"),
+        format!("\u{feff}{USER_SEED}"),
+    ] {
+        assert!(KeyPair::from_seed(&inside).is_err(), "{inside:?}");
+        assert!(decode_seed(&inside).is_err(), "{inside:?}");
+    }
+    for inside in [
+        format!("{}\r\n{}", &USER_PUBLIC[..28], &USER_PUBLIC[28..]),
+        format!("{}\t{}", &USER_PUBLIC[..1], &USER_PUBLIC[1..]),
+    ] {
+        assert!(KeyPair::from_public_key(&inside).is_err(), "{inside:?}");
+        assert!(from_public_key(&inside).is_err(), "{inside:?}");
+    }
+    // Only whitespace is not a key.
+    assert!(KeyPair::from_seed(" \n ").is_err());
+    assert!(from_public_key("\r\n").is_err());
+}
+
 #[test]
 fn typed_checks() {
     type Check = fn(&str) -> bool;

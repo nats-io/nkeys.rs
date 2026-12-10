@@ -229,23 +229,30 @@ pub(crate) fn fill_random(buf: &mut [u8]) -> Result<()> {
 // Key strings
 
 /// Decodes a key string of any kind, role and algorithm: a seed, a full public key, a
-/// post-quantum ID or a private key, classical or post-quantum. Go nkeys' `Inspect`, without its
-/// trimming.
+/// post-quantum ID or a private key, classical or post-quantum. Go nkeys' `Inspect`, with the
+/// payload that `DecodeWithAlg` and `DecodeSeedWithAlg` return.
 ///
-/// The string must be the canonical encoding (no whitespace, upper case only, zero unused bits),
-/// with a matching CRC, a header the format defines, a role and algorithm that go together, and
+/// Whitespace around the string is ignored, as `Inspect` ignores it (see "Keys" in the crate
+/// documentation). What is left must be the canonical encoding (no whitespace inside, upper case
+/// only, zero unused bits), with a matching CRC, a header the format defines, a role and algorithm that go together, and
 /// a payload of the length its kind and algorithm need. The key material is not checked: use
 /// [`KeyPair::from_public_key`], [`check_public_key`](crate::check_public_key) or
 /// [`check_id`] for that.
 ///
 /// Refusals: [`InvalidKeyLength`](crate::error::ErrorKind::InvalidKeyLength) for a string longer
-/// than 4,156 characters or a payload of the wrong length,
+/// than 4,156 characters once trimmed, or a payload of the wrong length,
 /// [`CodecFailure`](crate::error::ErrorKind::CodecFailure) for a string that is not canonical
 /// base32, [`ChecksumFailure`](crate::error::ErrorKind::ChecksumFailure),
 /// [`InvalidPrefix`](crate::error::ErrorKind::InvalidPrefix) for an unknown or malformed header,
 /// and [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm) for a role and algorithm
 /// that do not go together.
 pub fn decode_key(source: &str) -> Result<DecodedKey> {
+    decode_canonical(crate::trim_key(source))
+}
+
+/// [`decode_key`] without its trimming, for the checks: Go's `IsValid*ID`, `IDFromPublicKey` and
+/// `MatchPublicKeyToID` trim nothing.
+fn decode_canonical(source: &str) -> Result<DecodedKey> {
     pqcodec::decode(source.as_bytes()).map_err(|e| e.to_error())
 }
 
@@ -329,7 +336,7 @@ pub fn match_public_key_to_id(public: &str, id: &str) -> Result<()> {
 /// Decodes a key ID: a post-quantum hash ID, or an Ed25519 or X25519 public key, which is its own
 /// ID. An Ed25519 key must pass the crate's checks of a public key.
 fn decode_id(source: &str) -> Result<DecodedKey> {
-    let decoded = decode_key(source)?;
+    let decoded = decode_canonical(source)?;
     match (decoded.kind, decoded.alg) {
         (KeyKind::Id, _) => Ok(decoded),
         (KeyKind::PublicKey, Algorithm::Ed25519) => {

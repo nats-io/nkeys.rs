@@ -56,9 +56,17 @@
 //! A private key is encoded with **P**. The post-quantum keys of Go nkeys v0.5 are longer; see
 //! "Post-quantum keys" below.
 //!
-//! Only the one canonical string of each key is accepted. Lower case, padding, a line ending,
-//! a wrong length, non-zero unused bits and stray low bits in the prefix or role are refused,
-//! where Go nkeys accepts some of them. Read keys from files with the line ending trimmed.
+//! A key is read as Go nkeys v0.5.0 reads it: whitespace around it is ignored, and what is left
+//! must be the one canonical string of the key. The constructors and decoders that take a key
+//! string ([`KeyPair::from_seed`], [`KeyPair::from_public_key`], `XKey::from_seed`,
+//! `XKey::from_public_key`, the module-level [`from_public_key`] and [`decode_seed`], and
+//! `decode_key`) trim leading and trailing whitespace first, as Go's `FromSeed`,
+//! `FromCurveSeed`, `FromPublicKey`, `DecodeSeed` and `Inspect` do: Unicode white space, the
+//! characters of [`char::is_whitespace`], which are those of Go's `unicode.IsSpace`. Whitespace
+//! inside a key, lower case, padding, a wrong length, non-zero unused bits and stray low bits in
+//! the prefix or role are refused. The checks (`check_public_key`, the `is_valid_*` functions,
+//! `check_id`, `id_from_public_key`, `match_public_key_to_id`) trim nothing, as Go's
+//! `IsValidPublic*Key`, `IsValid*ID`, `IDFromPublicKey` and `MatchPublicKeyToID` do not.
 //!
 //! An Ed25519 public key that is a small-order point, or not a curve point at all, is refused
 //! when it is parsed.
@@ -345,10 +353,11 @@ impl KeyPair {
         KeyPair::Ed25519(ed25519::KeyPair::new_server())
     }
 
-    /// Builds a key pair from an encoded seed, such as `SUAM…`.
+    /// Builds a key pair from an encoded seed, such as `SUAM…`. Go nkeys' `FromSeed`.
     ///
-    /// Only the canonical encoding is accepted: exactly 58 characters, upper case, no padding
-    /// and no line ending. Refuses a curve seed (`SX…`) with
+    /// Whitespace around the seed is ignored, as Go's `FromSeed` ignores it (see "Keys" in the
+    /// crate documentation); what is left must be the canonical encoding: exactly 58 characters,
+    /// upper case, no padding and no whitespace inside. Refuses a curve seed (`SX…`) with
     /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType): use `XKey::from_seed` under the
     /// `xkeys` feature.
     ///
@@ -361,6 +370,7 @@ impl KeyPair {
     /// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), not as a malformed
     /// seed.
     pub fn from_seed(source: &str) -> Result<KeyPair> {
+        let source = trim_key(source);
         #[cfg(feature = "pq")]
         if pqcodec::looks_like_pq_seed(source) {
             return pq::key_pair_from_pq_seed(source);
@@ -373,9 +383,11 @@ impl KeyPair {
     }
 
     /// Builds a public-only key pair from an encoded public key, such as `UAB3…`, which can
-    /// verify signatures but not sign.
+    /// verify signatures but not sign. Go nkeys' `FromPublicKey`.
     ///
-    /// Only the canonical encoding is accepted. Refuses a curve key (`X…`) with
+    /// Whitespace around the key is ignored, as Go's `FromPublicKey` ignores it (see "Keys" in
+    /// the crate documentation); what is left must be the canonical encoding. Refuses a curve key
+    /// (`X…`) with
     /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType), and an Ed25519 key that is
     /// small-order or not a curve point with [`VerifyError`](error::ErrorKind::VerifyError).
     ///
@@ -388,6 +400,7 @@ impl KeyPair {
     /// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), and a post-quantum ID
     /// or X-Wing key with `IncorrectKeyType` as above.
     pub fn from_public_key(source: &str) -> Result<KeyPair> {
+        let source = trim_key(source);
         #[cfg(feature = "pq")]
         if pqcodec::looks_like_pq_public_key_or_id(source) {
             return pq::key_pair_from_pq_public_key(source);
@@ -522,36 +535,58 @@ impl TryFrom<u8> for KeyPairType {
 // Module-level decoding
 
 /// Decodes an encoded public key of any role, curve keys included, into its prefix byte and
-/// its 32 key bytes. Most code wants [`KeyPair::from_public_key`] instead.
+/// its 32 key bytes: Go nkeys' `FromPublicKey`, for the 32-byte keys of Ed25519 and X25519. Most
+/// code wants [`KeyPair::from_public_key`] instead.
 ///
-/// Only the canonical encoding is accepted. An Ed25519 key that is small-order or not a curve
-/// point is refused with [`VerifyError`](error::ErrorKind::VerifyError); neither check applies
-/// to a curve (`X`) key, as in Go nkeys.
+/// Whitespace around the key is ignored, as Go's `FromPublicKey` ignores it (see "Keys" in the
+/// crate documentation); what is left must be the canonical encoding. An Ed25519 key that is
+/// small-order or not a curve point is refused with
+/// [`VerifyError`](error::ErrorKind::VerifyError); neither check applies to a curve (`X`) key,
+/// as in Go nkeys.
 ///
 /// A valid post-quantum key string is refused with
 /// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled) in a build without `pq`,
 /// and with [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType) in one with it: this
 /// function gives 32-byte keys only.
 pub fn from_public_key(source: &str) -> Result<(u8, [u8; 32])> {
+    classical_public_key(trim_key(source), PqTaker::Raw32)
+}
+
+/// Decodes an encoded seed of any role, curve seeds included, into its role's prefix byte
+/// (such as `20 << 3` for a user) and its 32 seed bytes: Go nkeys' `DecodeSeed`. Most code wants
+/// [`KeyPair::from_seed`] instead.
+///
+/// The seed bytes are returned by value and are **not** wiped: the caller is responsible for
+/// them. Whitespace around the seed is ignored, as Go's `DecodeSeed` ignores it; what is left
+/// must be the canonical encoding.
+///
+/// A valid post-quantum seed is refused as [`from_public_key`] refuses a post-quantum key.
+pub fn decode_seed(source: &str) -> Result<(u8, [u8; 32])> {
+    let source = trim_key(source);
     if let Some(e) = post_quantum_refusal(source, PqTaker::Raw32) {
+        return Err(e);
+    }
+    decode_seed_bytes(source.as_bytes())
+}
+
+/// [`from_public_key`] without its trimming: the canonical string only, with `taker` saying who
+/// refuses a post-quantum string. The checks use it, since Go's `IsValidPublic*Key` trim
+/// nothing.
+pub(crate) fn classical_public_key(source: &str, taker: PqTaker) -> Result<(u8, [u8; 32])> {
+    if let Some(e) = post_quantum_refusal(source, taker) {
         return Err(e);
     }
     decode_public_key_bytes(source.as_bytes())
 }
 
-/// Decodes an encoded seed of any role, curve seeds included, into its role's prefix byte
-/// (such as `20 << 3` for a user) and its 32 seed bytes. Most code wants
-/// [`KeyPair::from_seed`] instead.
-///
-/// The seed bytes are returned by value and are **not** wiped: the caller is responsible for
-/// them. Only the canonical encoding is accepted.
-///
-/// A valid post-quantum seed is refused as [`from_public_key`] refuses a post-quantum key.
-pub fn decode_seed(source: &str) -> Result<(u8, [u8; 32])> {
-    if let Some(e) = post_quantum_refusal(source, PqTaker::Raw32) {
-        return Err(e);
-    }
-    decode_seed_bytes(source.as_bytes())
+/// The key string inside the whitespace around it, as the crate's constructors and decoders read
+/// it: Go nkeys trims with `strings.TrimSpace` and `bytes.TrimSpace` in `FromSeed`,
+/// `FromCurveSeed`, `FromPublicKey`, `DecodeSeed` and `Inspect`. Both trim the characters of
+/// Go's `unicode.IsSpace`, the Unicode White_Space property, and so does `str::trim`, which
+/// trims those of `char::is_whitespace` (the unit test `trims_go_s_white_space` holds the 25 of
+/// them). Whitespace inside the key is left for the decoder to refuse.
+pub(crate) fn trim_key(source: &str) -> &str {
+    source.trim()
 }
 
 pub(crate) fn decode_public_key_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
@@ -578,7 +613,8 @@ pub(crate) fn decode_seed_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
 /// Whether `source` is a post-quantum nkey string in the format of Go nkeys v0.5: an ML-DSA or
 /// X-Wing seed, full public key, ID or private key (`SUPQ2…`, `UPQ2…`, `XPQW…`, `PPQ2…` and the
 /// like), canonical, with a matching CRC, a known header and the right length. The key material
-/// is not checked.
+/// is not checked. Whitespace around the string is ignored, as `KeyPair::from_seed` and the like
+/// ignore it.
 ///
 /// Available in every build, with or without the `pq` feature. A build without `pq` refuses such
 /// strings in `KeyPair::from_seed` and the like with
@@ -591,6 +627,7 @@ pub(crate) fn decode_seed_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
 /// assert!(!nats_nkeys::is_post_quantum_key("SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI"));
 /// ```
 pub fn is_post_quantum_key(source: &str) -> bool {
+    let source = trim_key(source);
     (pqcodec::looks_like_pq_seed(source) || pqcodec::looks_like_pq_public_key_or_id(source))
         && pqcodec::decode(source.as_bytes()).is_ok_and(|d| d.alg.is_post_quantum())
 }
@@ -726,7 +763,7 @@ pub fn check_public_key(source: &str, expected: KeyPairType) -> Result<()> {
             Err(wrong_role(&expected, &role))
         };
     }
-    let (prefix, _) = from_public_key(source)?;
+    let (prefix, _) = classical_public_key(source, PqTaker::Raw32)?;
     if prefix == codec::prefix_byte(&expected) {
         Ok(())
     } else {
@@ -748,7 +785,7 @@ pub fn is_valid_public_key(source: &str) -> bool {
     if pqcodec::looks_like_pq_public_key_or_id(source) {
         return pq_public_key(source).is_ok();
     }
-    from_public_key(source).is_ok()
+    classical_public_key(source, PqTaker::Raw32).is_ok()
 }
 
 /// Whether `source` is a valid encoded user public key. Go nkeys' `IsValidPublicUserKey`.
@@ -841,8 +878,8 @@ pub(crate) fn public_key_error(e: CodecError, len: usize) -> Error {
     match e {
         CodecError::Length => err!(
             InvalidKeyLength,
-            "expected a {}-byte public key, got {} bytes; the input must be the key alone, with no \
-             line ending or whitespace",
+            "expected a {}-byte public key, got {} bytes; whitespace around a key is ignored, \
+             whitespace inside it is not",
             codec::ENCODED_PUBLIC_KEY_LEN,
             len
         ),
@@ -868,8 +905,8 @@ pub(crate) fn seed_error(e: CodecError, len: usize) -> Error {
     match e {
         CodecError::Length => err!(
             InvalidKeyLength,
-            "expected a {}-byte seed, got {} bytes; the input must be the key alone, with no line \
-             ending or whitespace",
+            "expected a {}-byte seed, got {} bytes; whitespace around a key is ignored, whitespace \
+             inside it is not",
             codec::ENCODED_SEED_LEN,
             len
         ),
@@ -900,5 +937,32 @@ impl fmt::Debug for CodecError {
             CodecError::CurveRole => "CurveRole",
             CodecError::Ed25519Role => "Ed25519Role",
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Go's `unicode.IsSpace`, which `strings.TrimSpace` and `bytes.TrimSpace` trim: every code
+    /// point for which it is true, listed by a Go 1.27 program over the whole code space. It is
+    /// the Unicode White_Space property, and so is `char::is_whitespace`.
+    const GO_SPACE: [u32; 25] = [
+        0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x0020, 0x0085, 0x00A0, 0x1680, 0x2000, 0x2001,
+        0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029,
+        0x202F, 0x205F, 0x3000,
+    ];
+
+    #[test]
+    fn trims_go_s_white_space() {
+        let rust: Vec<u32> = (0..=0x10FFFF)
+            .filter_map(char::from_u32)
+            .filter(|c| super::trim_key(&format!("{c}A{c}")) == "A")
+            .map(u32::from)
+            .collect();
+        assert_eq!(rust, GO_SPACE);
+        // Characters that look blank but are not White_Space, in Go or here: Mongolian vowel
+        // separator, zero width space, word joiner, byte order mark.
+        for c in ['\u{180E}', '\u{200B}', '\u{2060}', '\u{FEFF}'] {
+            assert_eq!(super::trim_key(&format!("{c}A")), format!("{c}A"));
+        }
     }
 }

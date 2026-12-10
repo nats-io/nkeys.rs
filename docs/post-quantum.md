@@ -47,11 +47,11 @@ The algorithm is a value, not a key type. `Algorithm` (`#[non_exhaustive]`) is G
   `crypto/mldsa` `SignDeterministic`; it serves the known-answer tests and
   wasm32-unknown-unknown, where hedged signing fails with `SignatureError`.
 - Key strings: `decode_key(&str) -> DecodedKey` (kind, role, algorithm, payload wiped on drop; Go's
-  `Inspect` without the trimming), `encode_seed`, `encode_public_key` (Go's `EncodeSeedWithAlg`,
-  `EncodeWithAlg`, with the payload length checked), `id_from_public_key`, `match_public_key_to_id`,
-  `check_id`, `is_valid_id` and the typed `is_valid_*_id`. `check_public_key` and
-  `is_valid_public_*` accept full post-quantum public keys. An ID is not a public key and a full
-  post-quantum public key is not an ID (`IncorrectKeyType`).
+  `Inspect`), `encode_seed`, `encode_public_key` (Go's `EncodeSeedWithAlg`, `EncodeWithAlg`, with
+  the payload length checked), `id_from_public_key`, `match_public_key_to_id`, `check_id`,
+  `is_valid_id` and the typed `is_valid_*_id`. `check_public_key` and `is_valid_public_*` accept
+  full post-quantum public keys. An ID is not a public key and a full post-quantum public key is not
+  an ID (`IncorrectKeyType`).
 - Public keys and signatures cross the API as `String`, `&[u8]` and `Vec<u8>`; no new public type
   has a fixed key or signature size.
 - Errors: five new kinds, in every build: `PostQuantumNotEnabled` (a valid post-quantum string
@@ -67,8 +67,11 @@ that before 1.0 unless symmetry is wanted.
 
 ## Parsing
 
-Strict, as the rest of the crate: one canonical string per key, no trimming (Go's `From*`, `Inspect`
-and `DecodeSeed` trim whitespace around a key; the crate never has). Headers, reserved bits,
+As the rest of the crate: one canonical string per key, after the whitespace around it is trimmed,
+as Go's `From*`, `Inspect` and `DecodeSeed` trim it (Unicode white space; the checks
+`check_public_key`, `is_valid_*`, `check_id`, `id_from_public_key` and `match_public_key_to_id` trim
+nothing, as Go's `IsValid*`, `IDFromPublicKey` and `MatchPublicKeyToID` do not). The crate trimmed
+nothing until the user revisited board decision Nkeys_Rs Q4 on 2026-12-10. Headers, reserved bits,
 role/algorithm pairs and payload lengths are Go's `decodeHeader` and `decodeSeedRaw`. The classical
 paths keep going through the Aeneas-checked `codec.rs`; the post-quantum codec is a new module,
 `pqcodec.rs`, outside that check, reusing the core's base32 and CRC. A string goes to it only if it

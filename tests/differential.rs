@@ -17,6 +17,7 @@
 
 use std::collections::BTreeMap;
 
+use nats_nkeys::error::Error;
 use nats_nkeys::{KeyPair, KeyPairType};
 use sha2::{Digest, Sha256};
 use wasmcloud_nkeys as wc;
@@ -310,6 +311,51 @@ const EXPECTED: &[(&str, &str, usize)] = &[
     ("decode_seed", "seed role with low bits", 6),
 ];
 
+/// How many inputs of the deterministic corpus each operation accepts, where the `nkeys` crate
+/// refuses them, because they have whitespace around the key: the crate trims it, as Go nkeys
+/// v0.5.0 does, and gives what both crates give for the trimmed key.
+/// `from_public_key` takes two more than `KeyPair::from_public_key`: the curve peers with a line
+/// ending after them, which `KeyPair` refuses as curve keys.
+const EXPECTED_TRIMMED: &[(&str, usize)] = &[
+    ("KeyPair::from_seed", 8),
+    ("KeyPair::from_public_key", 8),
+    ("from_public_key", 10),
+    ("decode_seed", 8),
+];
+
+/// The four parses both crates have, for one input: the operation, the crate's result and the
+/// `nkeys` crate's.
+fn parses(input: &str) -> [(&'static str, Result<String, Error>, Option<String>); 4] {
+    [
+        (
+            "KeyPair::from_seed",
+            KeyPair::from_seed(input).map(|k| k.public_key()),
+            wc::KeyPair::from_seed(input).map(|k| k.public_key()).ok(),
+        ),
+        (
+            "KeyPair::from_public_key",
+            KeyPair::from_public_key(input).map(|k| k.public_key()),
+            wc::KeyPair::from_public_key(input)
+                .map(|k| k.public_key())
+                .ok(),
+        ),
+        (
+            "from_public_key",
+            nats_nkeys::from_public_key(input).map(|(r, k)| format!("{r} {k:?}")),
+            wc::from_public_key(input)
+                .map(|(r, k)| format!("{r} {k:?}"))
+                .ok(),
+        ),
+        (
+            "decode_seed",
+            nats_nkeys::decode_seed(input).map(|(r, k)| format!("{r} {k:?}")),
+            wc::decode_seed(input)
+                .map(|(r, k)| format!("{r} {k:?}"))
+                .ok(),
+        ),
+    ]
+}
+
 fn inputs() -> Vec<(String, String)> {
     let mut out = Vec::new();
     let spec: serde_json::Value =
@@ -395,43 +441,26 @@ fn inputs() -> Vec<(String, String)> {
 fn every_parse_disagreement_is_in_a_known_class() {
     let mut agree = 0;
     let mut classes: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    let mut trimmed: BTreeMap<&str, usize> = BTreeMap::new();
     let mut failures = Vec::new();
     for (name, input) in inputs() {
-        let results = [
-            (
-                "KeyPair::from_seed",
-                KeyPair::from_seed(&input).map(|k| k.public_key()),
-                wc::KeyPair::from_seed(&input).map(|k| k.public_key()).ok(),
-            ),
-            (
-                "KeyPair::from_public_key",
-                KeyPair::from_public_key(&input).map(|k| k.public_key()),
-                wc::KeyPair::from_public_key(&input)
-                    .map(|k| k.public_key())
-                    .ok(),
-            ),
-            (
-                "from_public_key",
-                nats_nkeys::from_public_key(&input).map(|(r, k)| format!("{r} {k:?}")),
-                wc::from_public_key(&input)
-                    .map(|(r, k)| format!("{r} {k:?}"))
-                    .ok(),
-            ),
-            (
-                "decode_seed",
-                nats_nkeys::decode_seed(&input).map(|(r, k)| format!("{r} {k:?}")),
-                wc::decode_seed(&input)
-                    .map(|(r, k)| format!("{r} {k:?}"))
-                    .ok(),
-            ),
-        ];
-        for (op, ours, theirs) in results {
+        let on_trimmed = parses(input.trim());
+        for (i, (op, ours, theirs)) in parses(&input).into_iter().enumerate() {
             match (ours, theirs) {
                 (Ok(a), Some(b)) if a == b => agree += 1,
                 (Ok(a), Some(b)) => {
                     failures.push(format!("{name}: {op} gives {a}, nkeys 0.4.5 {b}"))
                 }
                 (Err(_), None) => agree += 1,
+                // Whitespace around the key, which the crate trims and the `nkeys` crate does not:
+                // the crate gives what both give for the trimmed key.
+                (Ok(a), None)
+                    if input.trim() != input
+                        && on_trimmed[i].1.as_ref().ok() == Some(&a)
+                        && on_trimmed[i].2.as_ref() == Some(&a) =>
+                {
+                    *trimmed.entry(op).or_insert(0) += 1
+                }
                 (Ok(_), None) => {
                     failures.push(format!("{name}: {op} accepts what nkeys 0.4.5 refuses"))
                 }
@@ -451,7 +480,17 @@ fn every_parse_disagreement_is_in_a_known_class() {
     for ((op, kind), n) in &classes {
         println!("{n:6}  {op}: {kind}");
     }
+    for (op, n) in &trimmed {
+        println!("{n:6}  {op}: accepted after trimming the whitespace around the key");
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+    for (op, n) in EXPECTED_TRIMMED {
+        assert_eq!(
+            trimmed.get(op).copied().unwrap_or(0),
+            *n,
+            "{op}: whitespace around the key"
+        );
+    }
     // The corpus is deterministic, so each count is exact.
     for (op, kind, n) in EXPECTED {
         assert_eq!(

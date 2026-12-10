@@ -33,26 +33,16 @@ use serde_json::Value;
 const GO_VECTORS: &str = include_str!("data/go-vectors.json");
 
 /// What Go nkeys accepts and this crate refuses, by class, and why.
-const DELIBERATE: &[(&str, &str)] = &[
-    (
-        "crlf",
-        "Go's FromPublicKey, FromSeed and DecodeSeed trim the whitespace around a key; the crate reads only the canonical string",
-    ),
-    (
-        "non-alphabet",
-        "Go trims the space after the seed in non-alphabet/seed-space, as it trims all whitespace around a key; the crate reads only the canonical string",
-    ),
-    (
-        "not-a-point",
-        "the crate refuses an Ed25519 key that is not a curve point when it is parsed; Go fails it at verify",
-    ),
-];
+const DELIBERATE: &[(&str, &str)] = &[(
+    "not-a-point",
+    "the crate refuses an Ed25519 key that is not a curve point when it is parsed; Go fails it at verify",
+)];
 
 /// What Go nkeys' xkv1 `Seal` and `Open` accept as a peer string and this crate's
 /// `XKey::from_public_key` refuses, by class, and why.
 const DELIBERATE_PEERS: &[(&str, &str)] = &[(
     "crlf",
-    "Go's xkv1 Seal and Open take the peer as a string and drop CR and LF anywhere in it, which its IsValidPublicCurveKey refuses; the crate's seal and open take an XKey, which XKey::from_public_key builds from the canonical string",
+    "Go's xkv1 Seal and Open take the peer as a string and drop CR and LF anywhere in it, which its IsValidPublicCurveKey refuses; XKey::from_public_key, like Go's FromPublicKey, ignores whitespace only around the key",
 )];
 
 fn go() -> Value {
@@ -243,7 +233,9 @@ fn parsing_agrees_with_go_but_for_the_deliberate_classes() {
             Pair {
                 op: "from_public_key",
                 go: go_result(fpk, &["public_key", "key"]),
-                ours: decoded_public.map(|(_, key)| format!("{input} {}", hex(&key))),
+                // Go answers the canonical string of the key it decoded: the input without the
+                // whitespace around it.
+                ours: decoded_public.map(|(_, key)| format!("{} {}", input.trim(), hex(&key))),
             },
             Pair {
                 op: "from_public_key role",

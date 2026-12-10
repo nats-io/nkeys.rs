@@ -138,6 +138,8 @@ fn every_post_quantum_string_is_recognised_and_nothing_else() {
         &s.xwing_id,
     ] {
         assert!(is_post_quantum_key(pq), "{pq}");
+        // Whitespace around the string is ignored, as the constructors ignore it.
+        assert!(is_post_quantum_key(&format!(" {pq}\r\n")), "{pq}");
     }
     let classical_seed = "SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI";
     let classical_public = KeyPair::from_seed(classical_seed).unwrap().public_key();
@@ -152,7 +154,7 @@ fn every_post_quantum_string_is_recognised_and_nothing_else() {
         "",
         "SUPQ2",
         &s.mldsa_seed.to_lowercase(),
-        &format!("{}\n", s.mldsa_seed),
+        &format!("{}\n{}", &s.mldsa_seed[..30], &s.mldsa_seed[30..]),
     ] {
         assert!(!is_post_quantum_key(not_pq), "{not_pq:?}");
     }

@@ -198,11 +198,11 @@ fn unknown_seed_type_or_prefix() {
 
 #[test]
 fn wrong_length() {
-    let says = "the input must be the key alone, with no line ending or whitespace";
+    let says = "whitespace around a key is ignored, whitespace inside it is not";
     for seed in [
-        format!("{USER_SEED}\n"),
-        format!("{USER_SEED}\r\n"),
-        format!(" {USER_SEED}"),
+        // Whitespace inside the seed is not trimmed: the length is counted after trimming.
+        format!("{}\n{}", &USER_SEED[..30], &USER_SEED[30..]),
+        format!("{} {}", &USER_SEED[..1], &USER_SEED[1..]),
         USER_SEED[..57].to_owned(),
         format!("{USER_SEED}======"),
         String::new(),
@@ -213,12 +213,12 @@ fn wrong_length() {
             ErrorKind::InvalidKeyLength,
             says,
         );
-        let expected = format!("expected a 58-byte seed, got {} bytes", seed.len());
+        let expected = format!("expected a 58-byte seed, got {} bytes", seed.trim().len());
         assert!(err.to_string().contains(&expected), "{err}");
         refused(decode_seed(&seed), &seed, ErrorKind::InvalidKeyLength, says);
     }
     for public in [
-        format!("{USER_PUBLIC}\n"),
+        format!("{}\r\n{}", &USER_PUBLIC[..28], &USER_PUBLIC[28..]),
         format!("{USER_PUBLIC}="),
         USER_PUBLIC[..55].to_owned(),
         // A seed is two characters longer than a public key.
@@ -232,7 +232,10 @@ fn wrong_length() {
             ErrorKind::InvalidKeyLength,
             says,
         );
-        let expected = format!("expected a 56-byte public key, got {} bytes", public.len());
+        let expected = format!(
+            "expected a 56-byte public key, got {} bytes",
+            public.trim().len()
+        );
         assert!(err.to_string().contains(&expected), "{err}");
         refused(
             from_public_key(&public),

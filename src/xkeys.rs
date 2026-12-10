@@ -107,8 +107,11 @@ impl XKey {
     /// can be the recipient of [`seal`](Self::seal) and the sender given to
     /// [`open`](Self::open), but cannot seal or open itself.
     ///
-    /// Only the canonical encoding of an `X` key is accepted. Refuses an Ed25519 public key
-    /// with [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType).
+    /// Whitespace around the key is ignored, as Go nkeys' `FromPublicKey` ignores it; what is
+    /// left must be the canonical encoding of an `X` key. Whitespace inside it is refused, though
+    /// Go's xkv1 `Seal` and `Open`, which take the peer as a string, drop CR and LF anywhere in it
+    /// (Go's `IsValidPublicCurveKey` refuses such a string, as this does). Refuses an Ed25519
+    /// public key with [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType).
     ///
     /// With `xkeys-pq` it also takes a full X-Wing curve public key (`XPQW…`, 4,053 characters),
     /// whose ML-KEM-768 part must pass the modulus check, else
@@ -117,6 +120,7 @@ impl XKey {
     /// X-Wing key is refused with
     /// [`PostQuantumNotEnabled`](crate::error::ErrorKind::PostQuantumNotEnabled).
     pub fn from_public_key(source: &str) -> Result<Self> {
+        let source = crate::trim_key(source);
         #[cfg(feature = "xkeys-pq")]
         if pqcodec::looks_like_pq_public_key_or_id(source) {
             let decoded = crate::mldsa::decode_kind(source, KeyKind::PublicKey)?;
@@ -143,7 +147,8 @@ impl XKey {
 
     /// Builds a curve key pair from an encoded curve seed, such as `SXAM…`.
     ///
-    /// Only the canonical encoding is accepted. Refuses an Ed25519 seed (`SU…`, `SA…` and the
+    /// Whitespace around the seed is ignored, as Go nkeys' `FromCurveSeed` ignores it; what is
+    /// left must be the canonical encoding. Refuses an Ed25519 seed (`SU…`, `SA…` and the
     /// like) with [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType): use
     /// [`KeyPair::from_seed`](crate::KeyPair::from_seed) for those.
     ///
@@ -151,6 +156,7 @@ impl XKey {
     /// such a seed is refused with
     /// [`PostQuantumNotEnabled`](crate::error::ErrorKind::PostQuantumNotEnabled).
     pub fn from_seed(source: &str) -> Result<Self> {
+        let source = crate::trim_key(source);
         #[cfg(feature = "xkeys-pq")]
         if pqcodec::looks_like_pq_seed(source) {
             let decoded = crate::mldsa::decode_kind(source, KeyKind::Seed)?;

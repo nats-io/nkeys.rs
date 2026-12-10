@@ -56,19 +56,30 @@ whose message names the feature, rather than as a malformed key.
 
 ## Strict parsing
 
-Only the one canonical string of each key is accepted. These are refused, where Go nkeys accepts
-some of them (v0.4 several; v0.5.0 only whitespace before and after a key, which it trims, and
-line endings anywhere in the peer key of an xkv1 `Seal` or `Open`):
+A key is read as Go nkeys v0.5.0 reads it. Whitespace before and after it is ignored: the
+constructors and decoders that take a key string (`KeyPair::from_seed`,
+`KeyPair::from_public_key`, `XKey::from_seed`, `XKey::from_public_key`, the module-level
+`from_public_key` and `decode_seed`, and `decode_key`) trim it first, as Go's `FromSeed`,
+`FromCurveSeed`, `FromPublicKey`, `DecodeSeed` and `Inspect` do. They trim Unicode white space, the
+characters of Rust's `char::is_whitespace`, which are those of Go's `unicode.IsSpace`, so a key
+read with its line ending still loads, and gives the same key as its canonical string. What is left
+must be the one canonical string of the key; these are refused:
 
-- a line ending or any whitespace, anywhere, including a trailing newline;
+- whitespace inside the key, line endings included;
 - lower case, padding (`=`), and any character outside `A-Z2-7`;
-- a wrong length, including the extra characters Go's base32 decoder ignores;
+- a wrong length, including the extra characters Go nkeys v0.4's base32 decoder ignored;
 - non-zero unused bits in the last character;
 - non-zero low bits in the prefix byte or in a seed's role byte.
 
-No NATS encoder emits any of these, so strictness refuses nothing a NATS tool writes. Trim the line
-ending when reading a key from a file, or read it with `read_key_file` or `parse_key_file`, which
-do (see [Credentials and key files](#credentials-and-key-files)).
+Go nkeys v0.5.0 refuses all of these too, but for one place: its xkv1 `Seal` and `Open` take the
+peer key as a string and drop CR and LF anywhere in it, where `XKey::from_public_key` refuses them
+inside the key (Go's own `IsValidPublicCurveKey` refuses that string too). The checks
+(`check_public_key`, `is_valid_public_key` and the `is_valid_public_*_key` functions,
+`check_id`, `is_valid_*_id`, `id_from_public_key`, `match_public_key_to_id`) trim nothing, as Go's
+`IsValidPublic*Key`, `IsValid*ID`, `IDFromPublicKey` and `MatchPublicKeyToID` do not.
+
+The crate read only the canonical string, trimming nothing, until the board decision behind that
+(Nkeys_Rs Q4) was revisited on 2026-12-10 to match Go nkeys v0.5.0.
 
 An Ed25519 public key that is a small-order point, as Go nkeys v0.4.17 refuses, or not a curve
 point at all is refused when it is parsed. Neither rule applies to curve (`X`) keys.
@@ -88,6 +99,7 @@ point at all is refused when it is parsed. Neither rule applies to curve (`X`) k
 | `seed() -> Result<String>` | `-> Result<SecretString>`, which derefs to `&str` and is wiped on drop |
 | `impl From<signature::Error>` and `From<data_encoding::DecodeError>` for `Error` | removed: no third-party type in the API |
 | small-order Ed25519 public keys accepted | refused, as in Go nkeys v0.4.17 |
+| a key string with whitespace before or after it refused | the whitespace ignored, as in Go nkeys v0.5.0; whitespace inside a key is still refused |
 | the `cli` feature and the `nk` binary | removed; use `nats auth nkey` from the NATS CLI |
 | `KeyPairType`, `ErrorKind` exhaustive | `#[non_exhaustive]`: add a wildcard arm |
 | `XKey::new_with_rand` and `XKey::seal_with_rand`, which take `rand` 0.8 traits | removed: use `new`, `new_from_raw`, `seal` or `seal_with_nonce` |
@@ -158,8 +170,9 @@ For a key file, such as an `.nk` file holding one seed, `parse_key_file` returns
 that, trimmed, is a seed or a public key, and `read_key_file` reads the file and returns that line
 in a `SecretString`. `read_key_file` reads the file as bytes, skipping lines that are not UTF-8,
 into a buffer it wipes whenever it grows and when it returns, so no copy is left in freed memory,
-FIFOs included; it refuses files over 1 MiB. Pass that, rather than raw file contents with
-their line ending, to `KeyPair::from_seed`. `read_key_file` is not available on
+FIFOs included; it refuses files over 1 MiB. A file's single line can go to `KeyPair::from_seed`
+with its line ending, which the constructors ignore, but a file of several lines (a comment, then
+the key) needs these. `read_key_file` is not available on
 wasm32-unknown-unknown, which has no file system.
 
 `examples/interop.rs` mirrors the NATS CLI's `nats auth nkey` (`gen`, `show`, `sign`, `verify`,
@@ -662,15 +675,15 @@ cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summa
 `tests/data/README.md` says where each data file comes from.
 
 - **The nkeys spec's conformance vectors.** The crate agrees with every vector it runs, except
-  two permitted rejections of Ed25519 keys that are not curve points
-  (`tests/data/deviations.txt`). Without the `xkeys` feature it does not run the curve key pair
-  cases, which need `XKey`.
+  two permitted rejections of Ed25519 keys that are not curve points, and nine keys with
+  whitespace around them, which the spec refuses and the crate reads after trimming, as Go nkeys
+  v0.5.0 does (`tests/data/deviations.txt`). Without the `xkeys` feature it does not run the
+  curve key pair cases, which need `XKey`.
 - **Go nkeys' vectors** (`tests/go_vectors.rs`), written by the Go program in `govectors/` with
   the Go nkeys version its `go.mod` pins, v0.5.0: keys, signatures and sealed payloads byte for
-  byte, and parsing, where Go accepts what the crate refuses only in the listed deliberate
-  classes (whitespace around a key, which Go trims, and Ed25519 keys that are not curve points),
-  and malformed curve peers, where Go's xkv1 `Seal` and `Open` also drop CR and LF inside a peer
-  string, which the crate refuses. Both refuse the 14 low-order peers in `seal` and `open`. CI
+  byte, and parsing, where Go accepts what the crate refuses only in one deliberate class (Ed25519
+  keys that are not curve points), and malformed curve peers, where Go's xkv1 `Seal` and `Open`
+  also drop CR and LF inside a peer string, which the crate refuses. Both refuse the 14 low-order peers in `seal` and `open`. CI
   writes the file again and fails if it differs; a weekly read-only job writes it with the latest
   Go nkeys release and fails, with the diff, if anything changes, so a maintainer can bump the
   pin by hand.

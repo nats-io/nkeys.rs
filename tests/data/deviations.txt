@@ -8,3 +8,20 @@
 # with the tag, encode-public/not-a-point/operator-y8: encoding checks no points.
 public/not-a-point/user-y2
 public/not-a-point/account-y7
+
+# Whitespace around a key: the crate's constructors and decoders trim it before reading the key,
+# as Go nkeys v0.5.0's FromPublicKey, FromSeed and DecodeSeed do (strings.TrimSpace,
+# bytes.TrimSpace: Unicode white space), where the spec reads the string as it is. What is left
+# is the canonical string, so the crate gives the key the spec gives for it. The user revisited
+# board decision Nkeys_Rs Q4 (canonical strings only) on 2026-12-10. Listed by id: the crate
+# agrees with the spec on the other crlf and non-alphabet cases, whose CR, LF or space is inside
+# the string, and on typed/crlf/lf-end, which the codec core runs without trimming.
+public/crlf/lf-end
+public/crlf/crlf-end
+public/crlf/lf-start
+public/non-alphabet/space-end
+seed/crlf/lf-end
+seed/crlf/crlf-end
+seed/non-alphabet/space-end
+seed/non-alphabet/tab-end
+pair/crlf/crlf-end

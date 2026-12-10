@@ -247,22 +247,40 @@ fn ids_and_public_keys() {
     assert!(!is_valid_id(&a.seed().unwrap()));
 }
 
-/// Strict parsing holds for post-quantum strings: no whitespace, no lower case.
+/// Strict parsing holds for post-quantum strings: whitespace around a key is ignored, as Go
+/// nkeys v0.5.0 ignores it, and nothing else is: no whitespace inside, no lower case. The checks
+/// ignore nothing, as Go's `IsValidPublic*Key` do not.
 #[test]
 fn post_quantum_strings_are_strict() {
     let kp = KeyPair::from_raw_seed(KeyPairType::User, Algorithm::MlDsa65, &[5; 32]).unwrap();
     let seed = kp.seed().unwrap().to_string();
     let public = kp.public_key();
-    for bad in [
+    for padded in [
         format!("{seed}\n"),
         format!(" {seed}"),
+        format!("\t{seed}\r\n"),
+    ] {
+        assert_eq!(&*KeyPair::from_seed(&padded).unwrap().seed().unwrap(), seed);
+        assert_eq!(decode_key(&padded).unwrap().payload(), &[5; 32]);
+    }
+    for bad in [
+        format!("{}\n{}", &seed[..30], &seed[30..]),
         seed.to_lowercase(),
         format!("{}{}", &seed[..60], "A"),
     ] {
         assert!(KeyPair::from_seed(&bad).is_err());
         assert!(decode_key(&bad).is_err());
     }
-    for bad in [format!("{public}\n"), public.to_lowercase()] {
+    let padded = format!("{public}\n");
+    assert_eq!(
+        KeyPair::from_public_key(&padded).unwrap().public_key(),
+        public
+    );
+    assert!(!is_valid_public_key(&padded));
+    for bad in [
+        format!("{}\n{}", &public[..100], &public[100..]),
+        public.to_lowercase(),
+    ] {
         assert!(KeyPair::from_public_key(&bad).is_err());
         assert!(!is_valid_public_key(&bad));
     }

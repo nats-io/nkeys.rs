@@ -23,13 +23,20 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let decoded = nats_nkeys::decode_seed(s);
+    // Whitespace around a seed is ignored, as Go's FromSeed and DecodeSeed ignore it, and the
+    // seed is the trimmed string's.
+    let t = s.trim();
+    assert_eq!(
+        decoded.as_ref().ok(),
+        nats_nkeys::decode_seed(t).as_ref().ok()
+    );
     if let Ok(kp) = KeyPair::from_seed(s) {
-        assert_eq!(&*kp.seed().unwrap(), s);
+        assert_eq!(&*kp.seed().unwrap(), t);
         assert_ne!(kp.key_pair_type(), KeyPairType::Curve);
         assert!(decoded.is_ok());
     }
     if let Ok(x) = XKey::from_seed(s) {
-        assert_eq!(&*x.seed().unwrap(), s);
+        assert_eq!(&*x.seed().unwrap(), t);
         assert!(decoded.is_ok());
     }
     let _ = nats_nkeys::parse_key_file(s);

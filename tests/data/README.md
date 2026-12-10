@@ -90,16 +90,24 @@ accepted case the outputs: `role` (`letter` and `byte`), `key`, for a key pair `
 ### How the crate runs them
 
 `decode_public_key` and `decode_seed` go through the module-level `from_public_key` and
-`decode_seed`, from the input bytes, and from the text as well when there is text. A public key
-given as text also goes through `KeyPair::from_public_key`, which must agree for an Ed25519 key
-and refuse a curve key, and, with the `xkeys` feature, through `XKey::from_public_key`, which
-must agree for a curve key and refuse an Ed25519 one. `key_pair_from_seed` goes through
-`KeyPair::from_seed`, and a curve seed, with the `xkeys` feature, through `XKey::from_seed`. The
-other operations are not public API here: the encodes run against the codec core's encoders,
-and the typed operations against the core's base32 and CRC, framed with the prefix byte by the
-harness.
+`decode_seed` when the case has text, and the outcome is theirs; the codec core, which reads the
+canonical string only, must give the same for the text without the whitespace around it, which
+the public functions trim as Go nkeys v0.5.0 does. A case with no text (bytes that are not UTF-8,
+which the `&str` API cannot take) goes through the core alone. A public key given as text also
+goes through `KeyPair::from_public_key`, which must agree for an Ed25519 key and refuse a curve
+key, and, with the `xkeys` feature, through `XKey::from_public_key`, which must agree for a curve
+key and refuse an Ed25519 one. `key_pair_from_seed` goes through `KeyPair::from_seed`, and a curve
+seed, with the `xkeys` feature, through `XKey::from_seed`. The other operations are not public
+API here: the encodes run against the codec core's encoders, and the typed operations against
+the core's base32 and CRC, framed with the prefix byte by the harness.
 
-The crate deviates on two cases, both permitted rejections of keys that are not curve points.
+The crate deviates on eleven cases. Two are permitted rejections of keys that are not curve
+points. Nine have whitespace before or after a key (`public/crlf/lf-end`, `crlf-end`, `lf-start`,
+`public/non-alphabet/space-end`, `seed/crlf/lf-end`, `crlf-end`, `seed/non-alphabet/space-end`,
+`tab-end`, `pair/crlf/crlf-end`): the spec refuses them, and the crate trims the whitespace, as Go
+nkeys v0.5.0's `FromPublicKey`, `FromSeed` and `DecodeSeed` do, and gives the spec's key for the
+canonical string left. The crate trims since the user revisited board decision Nkeys_Rs Q4 on
+2026-12-10.
 It does not offer encodes whose prefix is not a role or whose key is not 32 bytes, which its
 encoders' types rule out (`not-offered.txt`). Built without the `xkeys` feature, it does not
 offer curve key pairs either (`not-offered-without-xkeys.txt`, which the harness adds only
@@ -141,8 +149,6 @@ everything Go accepts; and each listed class must still occur:
 
 | Class | Why Go accepts it and the crate refuses it |
 |---|---|
-| `crlf` | Go's `FromPublicKey`, `FromSeed` and `DecodeSeed` trim the whitespace around a key (`lf-end`, `crlf-end`, `cr-start`, `seed-lf-end`, `seed-crlf-end`); the crate reads only the canonical string. Both refuse a line ending inside a key |
-| `non-alphabet` | Go trims the space after the seed in `non-alphabet/seed-space`, as it trims all whitespace around a key; the crate reads only the canonical string |
 | `not-a-point` | the crate refuses an Ed25519 key that is not a curve point when parsing it; Go fails it at verify |
 
 For the malformed curve peers the harness compares Go's `Seal` and `Open`, which take the peer as
@@ -153,7 +159,7 @@ to give Go's `IsValidPublicCurveKey` on every peer.
 
 | Class | Why Go's `Seal` and `Open` accept the peer and the crate refuses it |
 |---|---|
-| `crlf` | Go's xkv1 `Seal` and `Open` drop CR and LF anywhere in the peer string (`lf-end`, `crlf-end`, `cr-middle`), which its own `IsValidPublicCurveKey` refuses; `XKey::from_public_key` reads only the canonical string |
+| `crlf` | Go's xkv1 `Seal` and `Open` drop CR and LF anywhere in the peer string, which its own `IsValidPublicCurveKey` refuses; `XKey::from_public_key`, as Go's `FromPublicKey`, ignores whitespace only around the key. Both accept `lf-end` and `crlf-end`; Go accepts `cr-middle` and the crate refuses it |
 
 Go nkeys v0.5.0 refuses the low-order peers in its xkv1 `Seal` and `Open`, which compute the
 shared secret with Go's `crypto/ecdh`, as the crate's `seal` and `open` refuse them (the check of
@@ -165,6 +171,9 @@ The pin moved from v0.4.18 to v0.5.0 with no change to the generator: v0.5.0 kee
 of v0.4.18's leniency left the list with it, since v0.5.0 refuses them as the crate does:
 `dangling`, `trailing-bits`, `role-low-bits`, `prefix-low-bits`, `ff-tail` and
 `short-curve-payload`. v0.5.0 also names the curve role `curve` where v0.4.18 wrote `x25519`.
+Two more left when the crate came to trim the whitespace around a key as v0.5.0 does: `crlf`,
+whose cases Go accepts all have their line ending before or after the key, and `non-alphabet`,
+whose case Go accepts, `seed-space`, has a space after the seed. Both now agree with Go.
 
 ## Go nkeys' post-quantum vectors
 

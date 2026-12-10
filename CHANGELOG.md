@@ -4,6 +4,19 @@ All notable changes to nats-nkeys are recorded here.
 
 ## Unreleased
 
+- Key strings are read as Go nkeys v0.5.0 reads them: `KeyPair::from_seed`,
+  `KeyPair::from_public_key`, `ed25519::KeyPair::from_seed` and `from_public_key`,
+  `XKey::from_seed` and `from_public_key`, the module-level `from_public_key` and `decode_seed`,
+  `is_post_quantum_key`, and with `pq` `mldsa::KeyPair::from_seed` and `from_public_key` and
+  `decode_key`, ignore whitespace before and after the key, as Go's `FromSeed`, `FromCurveSeed`,
+  `FromPublicKey`, `DecodeSeed` and `Inspect` do (Unicode white space, `char::is_whitespace`,
+  the set of Go's `unicode.IsSpace`). The key is that of the canonical string. They refused such
+  input before; the user revisited board decision Nkeys_Rs Q4 (canonical strings only) on
+  2026-12-10. Whitespace inside a key is still refused, including the CR and LF Go's xkv1 `Seal`
+  and `Open` drop from a peer string. `check_public_key`, the `is_valid_*` functions,
+  `check_id`, `id_from_public_key` and `match_public_key_to_id` trim nothing, as Go's
+  `IsValidPublic*Key`, `IsValid*ID`, `IDFromPublicKey` and `MatchPublicKeyToID` do not. The
+  length in an `InvalidKeyLength` message is that of the trimmed input.
 - `XKey::seal`, `XKey::seal_with_nonce` and `XKey::open` refuse a peer, the recipient or the
   sender, for which the all-zero check of RFC 7748 section 6.1 fails, with
   `ErrorKind::InvalidPeerKey`, as Go nkeys v0.5.0 does; v0.4.18 accepts it. Every low-order

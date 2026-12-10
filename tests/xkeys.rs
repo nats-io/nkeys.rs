@@ -409,6 +409,38 @@ fn from_seed_and_from_public_key_refuse_ed25519_keys() {
     );
 }
 
+/// Whitespace around a curve key or seed is ignored, as Go nkeys v0.5.0's `FromPublicKey` and
+/// `FromCurveSeed` ignore it: the key is the one of the canonical string. Whitespace inside is
+/// refused, even CR and LF, which Go's xkv1 `Seal` and `Open` drop from a peer string (Go's
+/// `IsValidPublicCurveKey` refuses those, and so does the crate's check, which trims nothing).
+#[test]
+fn whitespace_around_a_curve_key_is_ignored() {
+    let key = go_key(0);
+    let public = key.public_key();
+    let seed = key.seed().unwrap().to_string();
+    for (before, after) in [
+        ("", "\n"),
+        ("", "\r\n"),
+        ("\r", ""),
+        (" ", "\t"),
+        ("\u{a0}", "\u{3000}"),
+    ] {
+        let padded = format!("{before}{public}{after}");
+        assert_eq!(XKey::from_public_key(&padded).unwrap().public_key(), public);
+        assert!(!nats_nkeys::is_valid_public_curve_key(&padded));
+        let padded = format!("{before}{seed}{after}");
+        assert_eq!(&*XKey::from_seed(&padded).unwrap().seed().unwrap(), seed);
+    }
+    for inside in [
+        format!("{}\r{}", &public[..28], &public[28..]),
+        format!("{}\n{}", &public[..1], &public[1..]),
+        format!("{} {}", &public[..55], &public[55..]),
+    ] {
+        assert!(XKey::from_public_key(&inside).is_err(), "{inside:?}");
+    }
+    assert!(XKey::from_seed(&format!("{}\n{}", &seed[..2], &seed[2..])).is_err());
+}
+
 /// A malformed peer key never reaches `seal`, `seal_with_nonce` or `open`: the peer is an
 /// `XKey`, and the only way to make one from a string refuses every malformed key with an error.
 /// None panics.
@@ -424,11 +456,12 @@ fn malformed_peer_keys_are_refused_when_parsed() {
     }
     // A curve seed passed as a peer.
     peers.push(seed.to_owned());
-    // A public key with characters appended, and with CR or LF anywhere.
-    for tail in ["A", "AA", "AAA", "AAAAAA", "=", "\n", "\r\n", " "] {
+    // A public key with characters appended, and with CR or LF anywhere inside it (whitespace
+    // around it is ignored: see whitespace_around_a_curve_key_is_ignored).
+    for tail in ["A", "AA", "AAA", "AAAAAA", "="] {
         peers.push(format!("{public}{tail}"));
     }
-    for (i, c) in [(0, '\n'), (20, '\r'), (55, '\n'), (28, '=')] {
+    for (i, c) in [(1, '\n'), (20, '\r'), (55, '\n'), (28, '=')] {
         let mut v: Vec<char> = public.chars().collect();
         v[i] = c;
         peers.push(v.into_iter().collect());
@@ -436,7 +469,6 @@ fn malformed_peer_keys_are_refused_when_parsed() {
         v.insert(i, c);
         peers.push(v.into_iter().collect());
     }
-    peers.push(format!("\n{public}"));
     peers.push(public.to_lowercase());
 
     for peer in &peers {

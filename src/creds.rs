@@ -319,7 +319,9 @@ fn not_a_creds_seed() -> Error {
 
 /// Whether `line` is an nkey: a seed or a public key of any role, curve keys included.
 fn is_nkey(line: &str) -> bool {
-    is_seed(line) || crate::from_public_key(line).is_ok() || is_pq_public_key(line)
+    is_seed(line)
+        || crate::classical_public_key(line, crate::PqTaker::Raw32).is_ok()
+        || is_pq_public_key(line)
 }
 
 /// Whether `line` is a full post-quantum public key of any role whose key material parses, in
@@ -337,8 +339,9 @@ fn no_key_found() -> Error {
 }
 
 /// The nkey in the contents of a key file: the first line that, trimmed, is a seed or a public
-/// key of any role, curve keys included. Use it to read a key from a file rather than passing
-/// the file's raw contents, line ending and all, to [`KeyPair::from_seed`].
+/// key of any role, curve keys included. [`KeyPair::from_seed`] ignores the whitespace around a
+/// key, so a file holding the key alone can go to it as it is; a file with other lines, such as a
+/// comment, needs this.
 ///
 /// A file with no such line is refused with
 /// [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload).

@@ -199,11 +199,12 @@ impl KeyPair {
 
     /// Builds a key pair from an encoded ML-DSA seed, such as `SUPQ2…`.
     ///
-    /// Only the canonical encoding is accepted. Refuses an Ed25519 or curve seed with
+    /// Whitespace around the seed is ignored, as Go nkeys' `FromSeed` ignores it; what is left
+    /// must be the canonical encoding. Refuses an Ed25519 or curve seed with
     /// [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType): use
     /// [`KeyPair::from_seed`](crate::KeyPair::from_seed) for any signing seed.
     pub fn from_seed(source: &str) -> Result<KeyPair> {
-        let decoded = decode_kind(source, KeyKind::Seed)?;
+        let decoded = decode_kind(crate::trim_key(source), KeyKind::Seed)?;
         let level = Level::of(decoded.alg).ok_or_else(|| not_mldsa(decoded.alg))?;
         let role = decoded.role.expect("a seed has a role");
         let mut seed = Zeroizing::new([0u8; 32]);
@@ -214,11 +215,12 @@ impl KeyPair {
     /// Builds a public-only key pair from an encoded ML-DSA public key, such as `UPQ2…`, which
     /// can verify signatures but not sign.
     ///
-    /// Only the canonical encoding of a full public key is accepted. Refuses a post-quantum ID
+    /// Whitespace around the key is ignored, as Go nkeys' `FromPublicKey` ignores it; what is
+    /// left must be the canonical encoding of a full public key. Refuses a post-quantum ID
     /// with [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType): an ID names a key
     /// but cannot verify. Refuses an Ed25519 or curve key the same way.
     pub fn from_public_key(source: &str) -> Result<KeyPair> {
-        let decoded = decode_kind(source, KeyKind::PublicKey)?;
+        let decoded = decode_kind(crate::trim_key(source), KeyKind::PublicKey)?;
         let level = Level::of(decoded.alg).ok_or_else(|| not_mldsa(decoded.alg))?;
         Ok(KeyPair {
             kp_type: decoded.role.expect("a public key has a role"),

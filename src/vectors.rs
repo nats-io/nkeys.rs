@@ -147,18 +147,28 @@ fn decoded(byte: u8, key: &[u8]) -> Outcome {
 
 /// Runs one case. `Err` is a crash or a disagreement between two paths of the crate, which
 /// fails the run whatever the lists say.
+///
+/// A case with text runs through the public API, which trims the whitespace around a key as Go
+/// nkeys v0.5.0 does, and its outcome is the API's; the codec core, which reads the canonical
+/// string only, must give the same on the trimmed text. A case without text (bytes that are not
+/// UTF-8, which the API cannot take) runs through the core alone.
 fn run(case: &Value) -> Result<Outcome, String> {
     let op = case["operation"].as_str().unwrap();
     let input = unhex(case["input"]["hex"].as_str().unwrap());
     let text = case["input"]["text"].as_str();
+    // The bytes the core reads: the text without the whitespace around it, else the input.
+    let core_input = text.map_or(&input[..], |t| crate::trim_key(t).as_bytes());
     let outcome = match op {
         "decode_public_key" => {
-            let by_bytes = decode_public_key_bytes(&input);
+            let by_bytes = decode_public_key_bytes(core_input);
             if let Some(text) = text {
                 let by_text = crate::from_public_key(text);
                 if by_text.as_ref().ok() != by_bytes.as_ref().ok() {
-                    return Err("from_public_key disagrees between bytes and text".into());
+                    return Err(
+                        "from_public_key disagrees with the core on the trimmed text".into(),
+                    );
                 }
+                let canonical = crate::trim_key(text);
                 // KeyPair::from_public_key gives the same key for an Ed25519 role, refuses a
                 // curve key with IncorrectKeyType, and refuses anything else as the module-level
                 // decoder does.
@@ -168,7 +178,8 @@ fn run(case: &Value) -> Result<Outcome, String> {
                         e.kind() == ErrorKind::IncorrectKeyType
                     }
                     (Ok((byte, _)), Ok(kp)) if *byte != curve => {
-                        kp.public_key() == text && codec::prefix_byte(&kp.key_pair_type()) == *byte
+                        kp.public_key() == canonical
+                            && codec::prefix_byte(&kp.key_pair_type()) == *byte
                     }
                     (Err(a), Err(b)) => a.kind() == b.kind(),
                     _ => false,
@@ -181,7 +192,7 @@ fn run(case: &Value) -> Result<Outcome, String> {
                 #[cfg(feature = "xkeys")]
                 {
                     let agrees = match (&by_bytes, crate::XKey::from_public_key(text)) {
-                        (Ok((byte, _)), Ok(x)) if *byte == curve => x.public_key() == text,
+                        (Ok((byte, _)), Ok(x)) if *byte == curve => x.public_key() == canonical,
                         (Ok((byte, _)), Err(e)) if *byte != curve => {
                             e.kind() == ErrorKind::IncorrectKeyType
                         }
@@ -190,7 +201,7 @@ fn run(case: &Value) -> Result<Outcome, String> {
                         // so those give IncorrectKeyType, and every other refusal the same kind.
                         (Err(a), Err(b)) => {
                             let mut key = [0u8; 32];
-                            match codec::decode_public_key_format(&input, &mut key) {
+                            match codec::decode_public_key_format(core_input, &mut key) {
                                 Ok(role) if codec::is_ed25519_role(&role) => {
                                     b.kind() == ErrorKind::IncorrectKeyType
                                 }
@@ -210,11 +221,11 @@ fn run(case: &Value) -> Result<Outcome, String> {
             }
         }
         "decode_seed" => {
-            let by_bytes = decode_seed_bytes(&input);
+            let by_bytes = decode_seed_bytes(core_input);
             if let Some(text) = text {
                 let by_text = crate::decode_seed(text);
                 if by_text.as_ref().ok() != by_bytes.as_ref().ok() {
-                    return Err("decode_seed disagrees between bytes and text".into());
+                    return Err("decode_seed disagrees with the core on the trimmed text".into());
                 }
             }
             match by_bytes {
@@ -238,7 +249,7 @@ fn run(case: &Value) -> Result<Outcome, String> {
                     }
                     let seed = kp.seed().map_err(|e| e.to_string())?;
                     let (byte, raw_seed) = crate::decode_seed(&seed).map_err(|e| e.to_string())?;
-                    if seed.as_str() != text {
+                    if seed.as_str() != crate::trim_key(text) {
                         return Err("seed() does not give back the seed".into());
                     }
                     let public = kp.public_key();
@@ -312,7 +323,7 @@ fn run(case: &Value) -> Result<Outcome, String> {
 fn curve_key_pair(text: &str) -> Result<Outcome, String> {
     let x = crate::XKey::from_seed(text).map_err(|e| format!("XKey::from_seed: {e}"))?;
     let seed = x.seed().map_err(|e| e.to_string())?;
-    if seed.as_str() != text {
+    if seed.as_str() != crate::trim_key(text) {
         return Err("XKey::seed() does not give back the seed".into());
     }
     let (byte, raw_seed) = crate::decode_seed(&seed).map_err(|e| e.to_string())?;
