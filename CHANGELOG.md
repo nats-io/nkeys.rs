@@ -17,10 +17,10 @@ All notable changes to nats-nkeys are recorded here.
   `check_id`, `id_from_public_key` and `match_public_key_to_id` trim nothing, as Go's
   `IsValidPublic*Key`, `IsValid*ID`, `IDFromPublicKey` and `MatchPublicKeyToID` do not. The
   length in an `InvalidKeyLength` message is that of the trimmed input.
-- `XKey::seal`, `XKey::seal_with_nonce` and `XKey::open` refuse a peer, the recipient or the
-  sender, for which the all-zero check of RFC 7748 section 6.1 fails, with
-  `ErrorKind::InvalidPeerKey`, as Go nkeys v0.5.0 does; v0.4.18 accepts it. Every low-order
-  point fails the check, and no key made from a seed does. `XKey::from_public_key` accepts any 32-byte `X` key.
+- `XKey::seal`, `XKey::seal_with_nonce` and `XKey::open` refuse a peer, the recipient or the sender,
+  for which the all-zero check of RFC 7748 section 6.1 fails, with `ErrorKind::InvalidPeerKey`, as
+  Go nkeys v0.5.0 does; v0.4.18 accepts it. Every low-order point fails the check, and no key made
+  from a seed does. `XKey::from_public_key` accepts any 32-byte `X` key.
 - Every build recognises the post-quantum key strings of Go nkeys v0.5.0 (nats-io/nkeys#101), which
   Go generates on request and reads wherever it reads a key. `parse_decorated_jwt` never returns a
   post-quantum seed as the JWT. `parse_key_file` and `read_key_file` find post-quantum seeds and
@@ -29,8 +29,10 @@ All notable changes to nats-nkeys are recorded here.
   a header whose role and algorithm do not go together), rather than as a malformed key:
   `KeyPair::from_seed` and `KeyPair::from_public_key` an ML-DSA key without `pq`, `XKey::from_seed`
   and `XKey::from_public_key` an X-Wing key without `xkeys-pq`. The module-level `from_public_key`
-  and `decode_seed`, which give 32-byte keys only, refuse every post-quantum string. The new
-  `is_post_quantum_key` tells such strings apart in every build.
+  and `decode_seed`, which give 32-byte keys only, refuse every post-quantum string, whatever its
+  kind, with `ErrorKind::InvalidAlgorithm` in every build, as Go's `Decode` and `DecodeSeed` refuse
+  one with `ErrInvalidAlgorithm` (decided 2026-12-10). The new `is_post_quantum_key` tells such
+  strings apart in every build.
 - The `pq` feature: ML-DSA-44, ML-DSA-65 and ML-DSA-87 key pairs (`KeyPair::MlDsa`,
   `mldsa::KeyPair`) in the formats of Go nkeys v0.5: post-quantum seeds, public keys and IDs,
   `Algorithm`, `KeyKind`, `DecodedKey`, `KeyPair::new_with_algorithm`, `KeyPair::from_raw_seed`,

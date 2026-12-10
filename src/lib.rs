@@ -544,10 +544,10 @@ impl TryFrom<u8> for KeyPairType {
 /// [`VerifyError`](error::ErrorKind::VerifyError); neither check applies to a curve (`X`) key,
 /// as in Go nkeys.
 ///
-/// A valid post-quantum key string is refused with
-/// [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled) in a build without `pq`,
-/// and with [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType) in one with it: this
-/// function gives 32-byte keys only.
+/// A valid post-quantum key string, seed, public key, ID or private key, is refused with
+/// [`InvalidAlgorithm`](error::ErrorKind::InvalidAlgorithm) in every build, as Go's
+/// classical-only `Decode` and `DecodeSeed` refuse one with `ErrInvalidAlgorithm`: this
+/// function gives 32-byte keys only (`decode_key`, under the `pq` feature, decodes every key).
 pub fn from_public_key(source: &str) -> Result<(u8, [u8; 32])> {
     classical_public_key(trim_key(source), PqTaker::Raw32)
 }
@@ -560,7 +560,9 @@ pub fn from_public_key(source: &str) -> Result<(u8, [u8; 32])> {
 /// them. Whitespace around the seed is ignored, as Go's `DecodeSeed` ignores it; what is left
 /// must be the canonical encoding.
 ///
-/// A valid post-quantum seed is refused as [`from_public_key`] refuses a post-quantum key.
+/// A valid post-quantum key string is refused with
+/// [`InvalidAlgorithm`](error::ErrorKind::InvalidAlgorithm) in every build, as Go's `DecodeSeed`
+/// refuses a post-quantum seed with `ErrInvalidAlgorithm`.
 pub fn decode_seed(source: &str) -> Result<(u8, [u8; 32])> {
     let source = trim_key(source);
     if let Some(e) = post_quantum_refusal(source, PqTaker::Raw32) {
@@ -570,8 +572,8 @@ pub fn decode_seed(source: &str) -> Result<(u8, [u8; 32])> {
 }
 
 /// [`from_public_key`] without its trimming: the canonical string only, with `taker` saying who
-/// refuses a post-quantum string. The checks use it, since Go's `IsValidPublic*Key` trim
-/// nothing.
+/// refuses a post-quantum string. The checks use it with [`PqTaker::Check`], since Go's
+/// `IsValidPublic*Key` trim nothing.
 pub(crate) fn classical_public_key(source: &str, taker: PqTaker) -> Result<(u8, [u8; 32])> {
     if let Some(e) = post_quantum_refusal(source, taker) {
         return Err(e);
@@ -649,21 +651,24 @@ pub(crate) enum PqTaker {
     CurvePublicKey,
     /// A 32-byte classical key or seed: the module-level `from_public_key` and `decode_seed`.
     Raw32,
+    /// A public key to check: `check_public_key` and the `is_valid_public_*` functions, which
+    /// take full post-quantum public keys under `pq` and reach here only without it.
+    Check,
 }
 
 /// The refusal of a valid post-quantum key string by a function that cannot take it in this
-/// build, so that the error names the reason (the missing feature, or the wrong kind of key)
-/// rather than a length; or `None` if `source` is not shaped like a post-quantum string, which
-/// then goes to the classical decoder as before. A string shaped like one (its length and the
-/// `PQ` after the role letter) that does not decode is refused with the post-quantum decoder's
-/// own error, as a build with `pq` refuses it.
+/// build, so that the error names the reason (the missing feature, the wrong kind of key, or, for
+/// the module-level 32-byte decoders, the algorithm) rather than a length; or `None` if `source`
+/// is not shaped like a post-quantum string, which then goes to the classical decoder as before.
+/// A string shaped like one (its length and the `PQ` after the role letter) that does not decode
+/// is refused with the post-quantum decoder's own error, as a build with `pq` refuses it.
 pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error> {
     let shaped = match taker {
         PqTaker::SigningSeed | PqTaker::CurveSeed => pqcodec::looks_like_pq_seed(source),
         PqTaker::SigningPublicKey | PqTaker::CurvePublicKey => {
             pqcodec::looks_like_pq_public_key_or_id(source)
         }
-        PqTaker::Raw32 => {
+        PqTaker::Raw32 | PqTaker::Check => {
             pqcodec::looks_like_pq_seed(source) || pqcodec::looks_like_pq_public_key_or_id(source)
         }
     };
@@ -689,7 +694,24 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
     let curve = decoded.alg.is_curve();
     let signing = matches!(taker, PqTaker::SigningSeed | PqTaker::SigningPublicKey);
     let curve_taker = matches!(taker, PqTaker::CurveSeed | PqTaker::CurvePublicKey);
-    Some(if signing && curve {
+    Some(if taker == PqTaker::Raw32 {
+        // Go's classical-only Decode and DecodeSeed refuse every post-quantum string with
+        // ErrInvalidAlgorithm, whatever the build; so do these, whatever the features.
+        err!(
+            InvalidAlgorithm,
+            "a post-quantum {} {}{}; this function gives the 32-byte keys of Ed25519 and X25519 \
+             only (decode_key, under the `pq` feature, decodes every key)",
+            alg,
+            role,
+            kind
+        )
+    } else if taker == PqTaker::Check && decoded.kind != pqcodec::KeyKind::PublicKey {
+        err!(
+            IncorrectKeyType,
+            "expected a public key, got a post-quantum {}",
+            kind
+        )
+    } else if signing && curve {
         err!(
             IncorrectKeyType,
             "an X-Wing curve {}: curve keys are XKeys, and X-Wing keys need the `xkeys-pq` \
@@ -704,9 +726,7 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
             role,
             kind
         )
-    } else if taker != PqTaker::Raw32
-        && decoded.kind != pqcodec::KeyKind::Seed
-        && decoded.kind != pqcodec::KeyKind::PublicKey
+    } else if decoded.kind != pqcodec::KeyKind::Seed && decoded.kind != pqcodec::KeyKind::PublicKey
     {
         err!(
             IncorrectKeyType,
@@ -719,19 +739,10 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
             "an X-Wing curve {}; this build of nats-nkeys has no `xkeys-pq` feature",
             kind
         )
-    } else if signing || !cfg!(feature = "pq") {
+    } else {
         err!(
             PostQuantumNotEnabled,
             "a post-quantum {} {}{}; this build of nats-nkeys has no `pq` feature",
-            alg,
-            role,
-            kind
-        )
-    } else {
-        err!(
-            IncorrectKeyType,
-            "a post-quantum {} {}{}; this function gives 32-byte classical keys only: use \
-             decode_key",
             alg,
             role,
             kind
@@ -763,7 +774,7 @@ pub fn check_public_key(source: &str, expected: KeyPairType) -> Result<()> {
             Err(wrong_role(&expected, &role))
         };
     }
-    let (prefix, _) = classical_public_key(source, PqTaker::Raw32)?;
+    let (prefix, _) = classical_public_key(source, PqTaker::Check)?;
     if prefix == codec::prefix_byte(&expected) {
         Ok(())
     } else {
@@ -785,7 +796,7 @@ pub fn is_valid_public_key(source: &str) -> bool {
     if pqcodec::looks_like_pq_public_key_or_id(source) {
         return pq_public_key(source).is_ok();
     }
-    classical_public_key(source, PqTaker::Raw32).is_ok()
+    classical_public_key(source, PqTaker::Check).is_ok()
 }
 
 /// Whether `source` is a valid encoded user public key. Go nkeys' `IsValidPublicUserKey`.

@@ -194,37 +194,29 @@ fn key_pairs_take_or_refuse_post_quantum_strings_by_name() {
     let e = KeyPair::from_seed(&s.xwing_seed).unwrap_err();
     assert_eq!(e.kind(), ErrorKind::IncorrectKeyType, "{e}");
 
-    // The module-level decoders give 32-byte keys only.
-    let want = if pq {
-        ErrorKind::IncorrectKeyType
-    } else {
-        ErrorKind::PostQuantumNotEnabled
-    };
+    // The module-level decoders give 32-byte keys only, in every build.
     assert_eq!(
         nats_nkeys::from_public_key(&s.mldsa_public)
             .unwrap_err()
             .kind(),
-        want
+        ErrorKind::InvalidAlgorithm
     );
     assert_eq!(
         nats_nkeys::decode_seed(&s.mldsa_seed).unwrap_err().kind(),
-        want
+        ErrorKind::InvalidAlgorithm
     );
 }
 
 /// Go nkeys v0.5.0's classical-only `Decode` and `DecodeSeed` refuse every post-quantum string
 /// with `ErrInvalidAlgorithm`. Their counterparts here, the module-level `from_public_key` and
 /// `decode_seed`, which give 32-byte keys only, refuse every one too, whatever its kind and
-/// algorithm, and with one kind per build: `PostQuantumNotEnabled` without `pq`,
-/// `IncorrectKeyType` with it.
+/// algorithm, with `InvalidAlgorithm`, in every build. The typed checks, which take full
+/// post-quantum public keys under `pq`, say why they cannot here: `PostQuantumNotEnabled` for a
+/// full public key without `pq`, `IncorrectKeyType` for another kind.
 #[test]
 fn the_classical_only_decoders_refuse_every_post_quantum_string() {
     let s = strings();
-    let want = if cfg!(feature = "pq") {
-        ErrorKind::IncorrectKeyType
-    } else {
-        ErrorKind::PostQuantumNotEnabled
-    };
+    let want = ErrorKind::InvalidAlgorithm;
     for (what, source) in [
         ("ML-DSA seed", &s.mldsa_seed),
         ("ML-DSA public key", &s.mldsa_public),
@@ -239,6 +231,25 @@ fn the_classical_only_decoders_refuse_every_post_quantum_string() {
         assert_eq!(public.kind(), want, "from_public_key, {what}: {public}");
         let seed = nats_nkeys::decode_seed(source).unwrap_err();
         assert_eq!(seed.kind(), want, "decode_seed, {what}: {seed}");
+        // Whitespace around the string changes nothing.
+        let padded = format!(" {source}\n");
+        let public = nats_nkeys::from_public_key(&padded).unwrap_err();
+        assert_eq!(public.kind(), want, "from_public_key, padded {what}");
+    }
+    for (role, source) in [
+        (nats_nkeys::KeyPairType::User, &s.mldsa_public),
+        (nats_nkeys::KeyPairType::Curve, &s.xwing_public),
+    ] {
+        let check = nats_nkeys::check_public_key(source, role);
+        if cfg!(feature = "pq") {
+            assert!(check.is_ok(), "{check:?}");
+        } else {
+            assert_eq!(check.unwrap_err().kind(), ErrorKind::PostQuantumNotEnabled);
+        }
+    }
+    for source in [&s.mldsa_seed, &s.mldsa_id, &s.mldsa_private, &s.xwing_id] {
+        let check = nats_nkeys::check_public_key(source, nats_nkeys::KeyPairType::User);
+        assert_eq!(check.unwrap_err().kind(), ErrorKind::IncorrectKeyType);
     }
 }
 

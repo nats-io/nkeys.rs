@@ -65,7 +65,10 @@ pub enum ErrorKind {
     /// key. [`is_post_quantum_key`](crate::is_post_quantum_key) tells such strings apart.
     PostQuantumNotEnabled,
     /// The algorithm is not known, or is not one a key of this role may have, or not one the
-    /// operation supports: ML-DSA with the curve role, X25519 or X-Wing with a signing role.
+    /// operation supports: ML-DSA with the curve role, X25519 or X-Wing with a signing role, or
+    /// any post-quantum key given to the module-level `from_public_key` or `decode_seed`, which
+    /// take the 32-byte keys of Ed25519 and X25519 only (Go's `ErrInvalidAlgorithm` from
+    /// `Decode` and `DecodeSeed`).
     InvalidAlgorithm,
     /// A signing context is longer than 255 bytes, the most FIPS 204 allows.
     InvalidContext,
