@@ -176,7 +176,7 @@ impl KeyPair {
     }
 
     /// Builds a key pair of the given role and ML-DSA algorithm from a 32-byte seed, FIPS
-    /// 204's ξ. Go nkeys' `FromRawSeed`.
+    /// 204's ξ. Go nkeys' `FromRawSeedWithAlg`.
     ///
     /// The bytes must come from a cryptographically secure random source. Refuses a seed that
     /// is not 32 bytes with [`InvalidKeyLength`](crate::error::ErrorKind::InvalidKeyLength), and

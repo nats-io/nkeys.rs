@@ -404,7 +404,7 @@ impl XKey {
     /// from the operating system's random number generator. Go nkeys'
     /// `CreatePairWithAlg(PrefixByteCurve, alg)`.
     ///
-    /// [`new`](Self::new) still generates X25519 keys, where Go nkeys v0.5 now generates X-Wing.
+    /// [`new`](Self::new) generates X25519 keys, as Go nkeys v0.5.0's `CreateCurveKeys` does.
     /// Refuses a signing algorithm with
     /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm), and fails with
     /// [`SignatureError`](crate::error::ErrorKind::SignatureError) if the random number
@@ -421,7 +421,7 @@ impl XKey {
     }
 
     /// Builds a curve key pair of the given algorithm from a 32-byte seed: the X25519 secret
-    /// key, or the X-Wing master seed. Go nkeys' `FromRawSeed(PrefixByteCurve, alg, seed)`.
+    /// key, or the X-Wing master seed. Go nkeys' `FromRawSeedWithAlg(PrefixByteCurve, alg, seed)`.
     ///
     /// The bytes must come from a cryptographically secure random source. Refuses a signing
     /// algorithm with [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm), and a seed

@@ -800,7 +800,8 @@ pub fn is_valid_public_operator_key(source: &str) -> bool {
 }
 
 /// Whether `source` is a valid encoded curve (X25519) public key: exactly 56 characters and
-/// 32 key bytes. Go nkeys' `IsValidPublicCurveKey`, without its leniency on the length.
+/// 32 key bytes. Go nkeys' `IsValidPublicCurveKey`, which checks the length too from v0.5.0
+/// (v0.4 took any payload length).
 ///
 /// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
 /// also accepts an X-Wing curve public key (`XPQW…`, 4,053 characters), even without `xkeys-pq`

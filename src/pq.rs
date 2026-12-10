@@ -59,8 +59,8 @@ impl KeyPair {
     /// [`SignatureError`](crate::error::ErrorKind::SignatureError) if the random number generator
     /// fails.
     ///
-    /// [`new`](Self::new) and the `new_user` family still generate Ed25519 keys, where Go nkeys
-    /// v0.5 now generates ML-DSA-44.
+    /// [`new`](Self::new) and the `new_user` family generate Ed25519 keys, as Go nkeys v0.5.0's
+    /// `CreatePair` and `CreateUser` family do.
     ///
     /// Not available on wasm32-unknown-unknown; use [`from_raw_seed`](Self::from_raw_seed)
     /// there.
@@ -74,7 +74,7 @@ impl KeyPair {
     }
 
     /// Builds a key pair of the given role and algorithm from a 32-byte seed. Go nkeys'
-    /// `FromRawSeed`.
+    /// `FromRawSeedWithAlg`.
     ///
     /// The bytes must come from a cryptographically secure random source. Refuses a seed that
     /// is not 32 bytes with [`InvalidKeyLength`](crate::error::ErrorKind::InvalidKeyLength),
@@ -250,7 +250,7 @@ pub fn decode_key(source: &str) -> Result<DecodedKey> {
 }
 
 /// Encodes a 32-byte seed of the given role and algorithm, such as `SUPQ2…`. Go nkeys'
-/// `EncodeSeed`. The string is wiped when dropped.
+/// `EncodeSeedWithAlg`. The string is wiped when dropped.
 ///
 /// Refuses a role and algorithm that do not go together with
 /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm), and a seed that is not 32
@@ -261,7 +261,7 @@ pub fn encode_seed(role: KeyPairType, alg: Algorithm, seed: &[u8]) -> Result<Sec
 }
 
 /// Encodes a raw public key of the given role and algorithm, such as `UPQ2…`. Go nkeys'
-/// `Encode`, with the payload length checked.
+/// `EncodeWithAlg`, with the payload length checked.
 ///
 /// Refuses a role and algorithm that do not go together with
 /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm), and a key of the wrong

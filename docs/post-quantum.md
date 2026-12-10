@@ -29,9 +29,10 @@ The algorithm is a value, not a key type. `Algorithm` (`#[non_exhaustive]`) is G
 
 - `KeyPair` gains a variant, `MlDsa(mldsa::KeyPair)`. `KeyPair::from_seed` and
   `KeyPair::from_public_key` take either kind of seed or public key. `KeyPair::new` and the
-  `new_user` family still generate Ed25519 (Go v0.5 now defaults to ML-DSA-44; changing a
-  default silently is a breaking change here). `new_with_algorithm(role, alg)` and
-  `from_raw_seed(role, alg, &[u8])` (Go's `CreatePairWithAlg`, `FromRawSeed`) choose.
+  `new_user` family generate Ed25519, as Go v0.5.0's `CreatePair` and `CreateUser` family do
+  (Go's pull request defaulted to ML-DSA-44 until the release; changing a default silently would
+  be a breaking change here). `new_with_algorithm(role, alg)` and `from_raw_seed(role, alg, &[u8])`
+  (Go's `CreatePairWithAlg`, `FromRawSeedWithAlg`) choose.
 - `algorithm()`, and `id()`: the public key for Ed25519, the hash ID for ML-DSA.
 - `sign` / `verify` are the empty context. `sign_with_context(input, ctx)` /
   `verify_with_context(input, sig, ctx)` take `&[u8]`, at most 255 bytes, else
@@ -45,9 +46,9 @@ The algorithm is a value, not a key type. `Algorithm` (`#[non_exhaustive]`) is G
   caller; all zero is the deterministic variant, Go's
   `crypto/mldsa` `SignDeterministic`; it serves the known-answer tests and
   wasm32-unknown-unknown, where hedged signing fails with `SignatureError`.
-- Key strings: `decode_key(&str) -> DecodedKey` (kind, role, algorithm, payload wiped on drop;
-  Go's `Inspect` without the trimming), `encode_seed`, `encode_public_key` (Go's `EncodeSeed`,
-  `Encode`, with the payload length checked), `id_from_public_key`, `match_public_key_to_id`,
+- Key strings: `decode_key(&str) -> DecodedKey` (kind, role, algorithm, payload wiped on drop; Go's
+  `Inspect` without the trimming), `encode_seed`, `encode_public_key` (Go's `EncodeSeedWithAlg`,
+  `EncodeWithAlg`, with the payload length checked), `id_from_public_key`, `match_public_key_to_id`,
   `check_id`, `is_valid_id` and the typed `is_valid_*_id`. `check_public_key` and
   `is_valid_public_*` accept full post-quantum public keys. An ID is not a public key and a full
   post-quantum public key is not an ID (`IncorrectKeyType`).
@@ -65,14 +66,15 @@ that before 1.0 unless symmetry is wanted.
 
 ## Parsing
 
-Strict, as the rest of the crate: one canonical string per key, no trimming (Go's `From*` trim;
-the crate never has). Headers, reserved bits, role/algorithm pairs and payload lengths are Go's
-`decodeHeader` and `decodeSeedRaw`. The classical paths keep going through the Aeneas-checked
-`codec.rs`; the post-quantum codec is a new module, `pqcodec.rs`, outside that check, reusing the
-core's base32 and CRC. A string goes to it only if it has a post-quantum length and spells `PQ`
-after the role letter, so classical inputs keep their classical errors. Key material: any ML-DSA
-public key of the right length is valid (FIPS 204 `pkDecode` cannot fail); an X-Wing key's
-ML-KEM-768 part must pass the FIPS 203 modulus check, as Go's crypto/hpke requires.
+Strict, as the rest of the crate: one canonical string per key, no trimming (Go's `From*`, `Inspect`
+and `DecodeSeed` trim whitespace around a key; the crate never has). Headers, reserved bits,
+role/algorithm pairs and payload lengths are Go's `decodeHeader` and `decodeSeedRaw`. The classical
+paths keep going through the Aeneas-checked `codec.rs`; the post-quantum codec is a new module,
+`pqcodec.rs`, outside that check, reusing the core's base32 and CRC. A string goes to it only if it
+has a post-quantum length and spells `PQ` after the role letter, so classical inputs keep their
+classical errors. Key material: any ML-DSA public key of the right length is valid (FIPS 204
+`pkDecode` cannot fail); an X-Wing key's ML-KEM-768 part must pass the FIPS 203 modulus check, as
+Go's crypto/hpke requires.
 
 ## xkv2
 

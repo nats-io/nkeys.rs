@@ -45,7 +45,8 @@ CRC-16. The post-quantum keys of Go nkeys v0.5 are longer (see
 A `KeyPair` holds Ed25519 keys, and with the `pq` feature ML-DSA keys too. It refuses a curve seed
 or public key rather than reading it as a signing key.
 
-**Post-quantum strings in every build.** Go nkeys v0.5 generates post-quantum keys by default
+**Post-quantum strings in every build.** Go nkeys v0.5.0 generates post-quantum keys on request
+(`CreatePairWithAlg`; its defaults stay Ed25519 and X25519) and reads them wherever it reads a key
 (`SUPQ2…` seeds, `UPQ2…` public keys, `XPQW…` curve keys). Every build of this crate, with or
 without `pq`, recognises them: `is_post_quantum_key` tells them apart, `parse_key_file` finds them,
 and `parse_decorated_jwt` never hands one out as a JWT. A build without `pq` refuses a valid ML-DSA
@@ -56,7 +57,8 @@ whose message names the feature, rather than as a malformed key.
 ## Strict parsing
 
 Only the one canonical string of each key is accepted. These are refused, where Go nkeys accepts
-some of them:
+some of them (v0.4 several; v0.5.0 only whitespace before and after a key, which it trims, and
+line endings anywhere in the peer key of an xkv1 `Seal` or `Open`):
 
 - a line ending or any whitespace, anywhere, including a trailing newline;
 - lower case, padding (`=`), and any character outside `A-Z2-7`;
@@ -229,8 +231,9 @@ and the crate passes every key, ID, signature and context vector of Go's
 ```
 
 - `KeyPair::from_seed` and `KeyPair::from_public_key` take Ed25519 and ML-DSA keys alike.
-  `KeyPair::new` and `new_user` and the like still generate Ed25519 keys, where Go nkeys v0.5
-  generates ML-DSA-44; `new_with_algorithm` and `from_raw_seed` take the algorithm.
+  `KeyPair::new` and `new_user` and the like generate Ed25519 keys, as Go nkeys v0.5.0's
+  `CreatePair` and `CreateUser` do; `new_with_algorithm` and `from_raw_seed` take the algorithm,
+  as Go's `CreatePairWithAlg` and `FromRawSeedWithAlg` do.
 - `sign` and `verify` use the empty context. `sign_with_context` and `verify_with_context` take a
   FIPS 204 context of up to 255 bytes (`ErrorKind::InvalidContext` beyond); an Ed25519 key refuses
   a non-empty one with `ErrorKind::ContextNotSupported`, as in Go. The NATS contexts are constants:
@@ -384,8 +387,8 @@ ciphertext: 3,560 bytes more than the plaintext. The crate opens Go's xkv2 test 
 ```
 
 - The key's algorithm picks the format: an X25519 key seals xkv1 to X25519 keys, an X-Wing key
-  xkv2 to X-Wing keys, and mixing them is refused with `IncorrectKeyType`. `XKey::new` still
-  generates X25519, where Go nkeys v0.5 generates X-Wing; `new_with_algorithm` and
+  xkv2 to X-Wing keys, and mixing them is refused with `IncorrectKeyType`. `XKey::new`
+  generates X25519, as Go nkeys v0.5.0's `CreateCurveKeys` does; `new_with_algorithm` and
   `from_raw_seed` take the algorithm, and `algorithm()` and `id()` report it.
 - As in Go, `seal` refuses a recipient whose X25519 part gives an all-zero X25519 shared secret
   (`InvalidPeerKey`), and `open` refuses an encapsulation whose X25519 part does, which the

@@ -542,10 +542,10 @@ fn go_nkeys_reading_comes_before_the_jwt_package() {
     }
 }
 
-/// Post-quantum seeds, in the format Go nkeys v0.5 writes by default (Go's ML-DSA-44 user,
-/// ML-DSA-87 operator and X-Wing curve vector seeds), are never handed out as a JWT, in every
-/// build: the guard does not need the `pq` feature. A JWT block holding one, a file that is one,
-/// and a JWT block with one on a line of its own are all refused as a seed.
+/// Post-quantum seeds, in the format Go nkeys v0.5 writes for a post-quantum key (Go's ML-DSA-44
+/// user, ML-DSA-87 operator and X-Wing curve vector seeds), are never handed out as a JWT, in
+/// every build: the guard does not need the `pq` feature. A JWT block holding one, a file that is
+/// one, and a JWT block with one on a line of its own are all refused as a seed.
 #[test]
 fn post_quantum_seeds_are_never_a_jwt_in_any_build() {
     const PQ_SEEDS: [&str; 3] = [
