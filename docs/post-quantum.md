@@ -54,8 +54,9 @@ The algorithm is a value, not a key type. `Algorithm` (`#[non_exhaustive]`) is G
   post-quantum public key is not an ID (`IncorrectKeyType`).
 - Public keys and signatures cross the API as `String`, `&[u8]` and `Vec<u8>`; no new public type
   has a fixed key or signature size.
-- Errors: new kinds `InvalidAlgorithm` (role and algorithm do not go together, unknown name),
-  `InvalidContext`, `ContextNotSupported`, `KeyIdMismatch`.
+- Errors: five new kinds, in every build: `PostQuantumNotEnabled` (a valid post-quantum string
+  given to a build without the feature it needs), `InvalidAlgorithm` (role and algorithm do not go
+  together, unknown name), `InvalidContext`, `ContextNotSupported`, `KeyIdMismatch`.
 
 The two halves of the API differ in shape, by choice: signing keys are a top-level enum,
 `KeyPair`, over concrete types (`ed25519::KeyPair`, `mldsa::KeyPair`), while curve keys stay one
