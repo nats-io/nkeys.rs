@@ -115,7 +115,7 @@ fn strings() -> Strings {
 
 #[test]
 fn the_encoder_writes_go_s_strings() {
-    // Go nkeys #101's vector `ml-dsa-44-user`: raw seed 20 21 … 3f.
+    // Go nkeys v0.5.0's vector `ml-dsa-44-user`: raw seed 20 21 … 3f.
     assert_eq!(
         strings().mldsa_seed,
         "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2"

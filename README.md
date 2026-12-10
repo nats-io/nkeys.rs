@@ -196,9 +196,9 @@ nats-nkeys = { version = "0.1", features = ["pq"] }
 ```
 
 With `pq`, a `KeyPair` also holds ML-DSA-44, ML-DSA-65 and ML-DSA-87 keys (FIPS 204), in the
-formats of Go nkeys v0.5 ([nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101)), byte
-for byte: the same seed string gives the same keys, IDs and deterministic signatures in both, and
-the crate passes every key, ID, signature and context vector of Go's
+formats of Go nkeys v0.5.0 (from [nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101)),
+byte for byte: the same seed string gives the same keys, IDs and deterministic signatures in both,
+and the crate passes every key, ID, signature and context vector of Go's
 `testvectors/nkeys_pq_vectors.json`.
 
 | String | Example | Length |
@@ -316,9 +316,9 @@ shared secret with the key is all zeros, with `ErrorKind::InvalidPeerKey`. That 
 RFC 7748 section 6.1, which libsodium and Go's `crypto/ecdh` make. Every low-order point, on the
 curve or its twist and in any encoding, fails it, and no key made from a seed does. The check is
 made on the computed secret, in constant time. It is the one difference from Go nkeys v0.4.18 in
-`seal` and `open`: v0.4.18 seals to and opens from such a peer. Go's
-[nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101) makes the same check, so the
-difference goes when a Go nkeys release has it.
+`seal` and `open`: v0.4.18 seals to and opens from such a peer. Go nkeys v0.5.0 makes the same
+check (its xkv1 `Seal` and `Open` compute the shared secret with Go's `crypto/ecdh`), so the
+difference is with v0.4.x only; the crate's Go vectors still pin v0.4.18.
 
 **Not FIPS.** X25519 is not a FIPS-approved algorithm, so xkv1 is never FIPS-approved, whatever
 library computes it.
@@ -677,7 +677,7 @@ cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summa
 - **Ed25519 edge vectors** from ed25519-speccheck and Wycheproof, with Go's verdicts: the crate
   gives Go nkeys' verdict on every case.
 - **Go nkeys' post-quantum vectors** (`tests/pq_vectors.rs` under `pq`, `tests/xkv2.rs` under
-  `xkeys-pq`), from nats-io/nkeys#101: every key string, ID and private key, the deterministic
+  `xkeys-pq`), from Go nkeys v0.5.0: every key string, ID and private key, the deterministic
   signatures with and without a NATS context, the invalid inputs, the curve keys, and the xkv2 and
   xkv1 decryptions. `tests/pq_api.rs` covers the post-quantum API's refusals and round trips,
   `tests/mldsa_wipe.rs` the wiping of ML-DSA secrets, and unit tests run the crate's HPKE key

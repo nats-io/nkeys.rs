@@ -71,8 +71,8 @@ const DELIBERATE: &[(&str, &str)] = &[
 
 /// What Go nkeys, at the version the vectors record, does with a curve peer and this crate
 /// refuses, by class, and why. The one class here is newer than the version the vectors pin; it
-/// goes when a Go nkeys release makes the same check (nats-io/nkeys#101 does, through Go's
-/// `crypto/ecdh`).
+/// goes when the pin moves to Go nkeys v0.5.0, which makes the same check through Go's
+/// `crypto/ecdh`.
 const DELIBERATE_PEERS: &[(&str, &str)] = &[(
     "low-order-peer",
     "the crate's seal and open refuse a peer whose X25519 shared secret is all zeros (RFC 7748 section 6.1); Go nkeys v0.4.18 seals to and opens from it",

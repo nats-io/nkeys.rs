@@ -151,30 +151,35 @@ everything Go accepts; and each listed class must still occur:
 | `short-curve-payload` | Go's `IsValidPublicCurveKey` checks no payload length |
 
 One class differs in an operation rather than in parsing, and is newer than the Go nkeys version
-the vectors pin; it goes when a Go nkeys release makes the same check
-([nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101) does):
+the vectors pin; it goes when the pin moves to Go nkeys v0.5.0, which makes the same check (its
+xkv1 `Seal` and `Open` compute the shared secret with Go's `crypto/ecdh`, which refuses an
+all-zero one):
 
 | Class | Why Go accepts it and the crate refuses it |
 |---|---|
 | `low-order-peer` | the crate's `seal` and `open` refuse a peer whose X25519 shared secret is all zeros, the check of RFC 7748 section 6.1; Go nkeys v0.4.18 seals to and opens from it. The crate decodes the key, as Go does |
 
-`govectors` uses the `Encode` and `EncodeSeed` signatures of Go nkeys v0.4.18. Before the scheduled
-drift job can record a Go release that refuses low-order peers, the generator has to be ported to
-the signatures of the release that does (they take an algorithm too in nats-io/nkeys#101, which
-targets v0.5.0; inferred from the pull request, not compiled here). Then `low-order-peer` comes out
-of `DELIBERATE_PEERS` in `tests/go_vectors.rs`, which checks that Go refuses those peers.
+`govectors` uses the `Encode` and `EncodeSeed` signatures of Go nkeys v0.4.18. Go nkeys v0.5.0
+keeps them (its algorithm-aware codecs are new `*WithAlg` functions), so the generator builds
+against v0.5.0 unchanged, with Go 1.27, which v0.5.0 needs. Moving the pin to v0.5.0 changes the
+file, and with it this harness: v0.5.0 names the curve role `curve` rather than `x25519`, its
+parsing is canonical but for the whitespace it trims around a key, and its xkv1 `Seal` and `Open`
+still drop CR and LF anywhere in a peer key, which its `IsValidPublicCurveKey` refuses. Then
+`low-order-peer` comes out of `DELIBERATE_PEERS` in `tests/go_vectors.rs`, which checks that Go
+refuses those peers.
 
 ## Go nkeys' post-quantum vectors
 
-`go-pq-vectors.json` is a byte-for-byte copy of `testvectors/nkeys_pq_vectors.json` of Go nkeys'
-post-quantum pull request, [nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101), which
-targets Go nkeys v0.5.0. It is not edited here; a newer version replaces it whole, and a Go nkeys
-release tag replaces the pull-request commit below when one has the file.
+`go-pq-vectors.json` is a byte-for-byte copy of `testvectors/nkeys_pq_vectors.json` of Go nkeys
+v0.5.0, the release of Go nkeys' post-quantum pull request,
+[nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101). It is not edited here; a newer
+release replaces it whole. It was first copied from that pull request, at `805a40c6` and then
+`7ebdc7e8`; the file is the same at both and at the release tag.
 
 | | |
 |---|---|
 | File | `go-pq-vectors.json` |
-| Source | `testvectors/nkeys_pq_vectors.json` of nats-io/nkeys at `7ebdc7e890a85964d1a2e1858e101e52a7ac93f4` (Go module version `v0.4.19-0.20261209001837-7ebdc7e890a8`; byte-identical to the file at `805a40c6`) |
+| Source | `testvectors/nkeys_pq_vectors.json` of Go nkeys v0.5.0 (nats-io/nkeys tag `v0.5.0`, commit `5e17332d1ae53ff54dffd1e3daad65c008558924`); byte-identical to the file at the pull request's commits `7ebdc7e890a85964d1a2e1858e101e52a7ac93f4` and `805a40c6` |
 | `version` | 0.5.0 |
 | sha256 | `036ec1521bc3b72c5ccbc83d9b5ffdf630e3d254951d5e4f9d137d81b5ffaf2f` |
 | Licence | Apache License, Version 2.0, Copyright The NATS Authors |

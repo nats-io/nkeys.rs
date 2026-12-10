@@ -98,12 +98,12 @@
 //! ## Post-quantum keys
 //!
 //! With the `pq` feature, a [`KeyPair`] also holds ML-DSA-44, ML-DSA-65 or ML-DSA-87 keys
-//! (FIPS 204), in the formats of Go nkeys v0.5 ([nats-io/nkeys#101]): a seed is 61 characters,
-//! `S`, the role letter, `PQ` and the parameter (`2`, `3` or `5`), such as `SUPQ2…`; a full
-//! public key is `UPQ2…`, 2,108 to 4,156 characters; and an ID, the hash of the public key, is
-//! 60 to 111 characters. [`KeyPair::from_seed`] and [`KeyPair::from_public_key`] take either
-//! kind of key; `KeyPair::new_with_algorithm` and `KeyPair::from_raw_seed` make one of a
-//! given `Algorithm`. `KeyPair::sign_with_context` and `KeyPair::verify_with_context` take
+//! (FIPS 204), in the formats of Go nkeys v0.5.0 ([nats-io/nkeys#101]): a seed is 61
+//! characters, `S`, the role letter, `PQ` and the parameter (`2`, `3` or `5`), such as
+//! `SUPQ2…`; a full public key is `UPQ2…`, 2,108 to 4,156 characters; and an ID, the hash of the
+//! public key, is 60 to 111 characters. [`KeyPair::from_seed`] and [`KeyPair::from_public_key`]
+//! take either kind of key; `KeyPair::new_with_algorithm` and `KeyPair::from_raw_seed` make one
+//! of a given `Algorithm`. `KeyPair::sign_with_context` and `KeyPair::verify_with_context` take
 //! a FIPS 204 context of up to 255 bytes, such as `CONTEXT_CLIENT_AUTH_NONCE_V1`; Ed25519
 //! refuses a non-empty one. `decode_key` decodes any key string, and `id_from_public_key`,
 //! `match_public_key_to_id` and `check_id` work with IDs. `mldsa::KeyPair` is the concrete

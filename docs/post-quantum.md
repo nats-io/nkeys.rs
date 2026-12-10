@@ -1,7 +1,7 @@
 # Post-quantum keys: design note
 
-nats-nkeys adds the post-quantum keys of Go nkeys v0.5
-([nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101)), byte-compatible with Go: the same
+nats-nkeys adds the post-quantum keys of Go nkeys v0.5.0 (from
+[nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101)), byte-compatible with Go: the same
 seed string gives the same keys, IDs and deterministic signatures, and sealed payloads pass both
 ways. Go defines the formats; where this note and Go differ, Go is right and this note is wrong.
 
