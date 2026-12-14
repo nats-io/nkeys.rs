@@ -125,22 +125,33 @@ point at all is refused when it is parsed. Neither rule applies to curve (`X`) k
 | `XKey::seal` and `open` accepted a low-order peer | refused with the new `ErrorKind::InvalidPeerKey`, the check of RFC 7748 section 6.1 |
 | `XKey::new`, `seal` and `Default` absent on every wasm32 target | present on wasm32-wasip2; absent only on wasm32-unknown-unknown |
 
-The table is against `nkeys` 0.4.5. `nkeys` 0.5.0 and 0.6.0, both released on 2026-11-30, close part
-of the gap. Their changelog lists, for 0.5.0, strict signature verification, a `VerifyError` kind,
-zeroized seeds and a wasm32-unknown-unknown build without JavaScript, and for 0.6.0 the rejection of
-curve keys in `KeyPair`, of unknown names in `KeyPairType::from_str`, of seeds with an unknown key
-type, and of small-order public keys in `KeyPair::from_public_key`, with `KeyPair::new` now returning
-a `Result`. So the first four rows (`KeyPair::new`, `new_from_raw` and `from_seed` with a curve key,
-`from_public_key("X…")`) and the small-order row no longer tell the crates apart on whether the key
-is refused, only on the error kind (`IncorrectKeyType` in 0.6, where this crate gives the same for a
-curve key; `VerifyError` for a small-order key); the unknown-prefix row is the same for seeds, and
-unknown names are refused by `from_str` in 0.6 with `IncorrectKeyType`. Every other row, from
-`From<u8>` (still mapping an unknown byte to `Operator`) and the `Module` and `Service` types to the
-`XKey` rows, still holds as far as the 0.6.0 source shows, and `nkeys` still has no whitespace
-trimming, no `#[non_exhaustive]`, no post-quantum keys and `seed()` still returns a `String`. 0.5.0
-verifies with ed25519-dalek's `verify_strict`, where this crate follows Go's `ed25519.Verify`
-(unchecked here: whether the two disagree on any signature). The differential tests stay pinned to
-0.4.5. Sources: wasmCloud/nkeys `CHANGELOG.md` and the diff of `src/` between `v0.4.5` and `v0.6.0`.
+### `nkeys` 0.5 and 0.6
+
+The table compares against `nkeys` 0.4.5. `nkeys` 0.5.0 and 0.6.0, both released on 2026-11-30,
+close part of the gap. Their changelog lists:
+
+- **0.5.0:** strict signature verification, a `VerifyError` kind, zeroized seeds, and a
+  wasm32-unknown-unknown build without JavaScript.
+- **0.6.0:** `KeyPair` refuses curve keys, `KeyPair::new` returns a `Result`,
+  `KeyPairType::from_str` refuses unknown names, seeds with an unknown key type are refused, and
+  `KeyPair::from_public_key` refuses small-order public keys.
+
+What that changes in the table, as far as the 0.6.0 source shows:
+
+- **The first four rows and the small-order row:** 0.6 refuses these keys too. Only the error kind
+  can differ: 0.6 gives `IncorrectKeyType` for a curve key, as this crate does, and `VerifyError`
+  for a small-order key.
+- **The unknown-prefix row:** 0.6 refuses seeds with an unknown prefix too, and refuses unknown
+  names in `from_str` with `IncorrectKeyType`.
+- **Every other row still holds.** For example, `From<u8>` still maps an unknown byte to
+  `Operator`, the `Module` and `Service` types remain, and the `XKey` rows are unchanged. `nkeys`
+  still has no whitespace trimming, no `#[non_exhaustive]` and no post-quantum keys, and `seed()`
+  still returns a `String`.
+- **Signature verification:** 0.5.0 verifies with ed25519-dalek's `verify_strict`, while this
+  crate accepts exactly what Go's `ed25519.Verify` accepts. Whether the two disagree on any
+  signature has not been tested.
+
+The differential tests run against `nkeys` 0.4.5.
 
 Unchanged: `new_user`, `new_account`, `new_operator`, `new_cluster` and `new_server`;
 `XKey` with `new`, `new_from_raw`, `from_seed`, `from_public_key`, `seed`, `public_key`,
