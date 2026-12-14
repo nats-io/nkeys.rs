@@ -4,10 +4,12 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0"
-description = "NATS nkeys: Ed25519 identities and curve keys with the xkv1 sealed format, in the nkeys string encoding"
+description = "NATS nkeys: Ed25519 and ML-DSA identities and curve keys, in the nkeys string encoding"
 repository = "https://github.com/nats-io/nkeys.rs"
+homepage = "https://github.com/nats-io/nkeys.rs"
+documentation = "https://docs.rs/nats-nkeys"
 readme = "README.md"
-keywords = ["nats", "nkeys", "ed25519", "authentication"]
+keywords = ["nats", "nkeys", "ed25519", "authentication", "post-quantum"]
 categories = ["cryptography", "authentication"]
 # The tests and the data they read. govectors/, fuzz/ and the ed25519-speccheck file, which only
 # govectors reads, stay out of the package.
