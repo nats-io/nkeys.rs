@@ -719,7 +719,7 @@ pub(crate) fn xwing_public_key_is_valid(xwing: &[u8]) -> bool {
     }
     // ByteEncode12 of 3 polynomials of 256 coefficients, then the 32-byte seed rho.
     let t = &xwing[..MLKEM768_PUBLIC_KEY_LEN - 32];
-    t.chunks_exact(3).all(|c| {
+    t.as_chunks::<3>().0.iter().all(|c| {
         let c0 = u16::from(c[0]) | (u16::from(c[1] & 0x0F) << 8);
         let c1 = u16::from(c[1] >> 4) | (u16::from(c[2]) << 4);
         c0 < 3329 && c1 < 3329
