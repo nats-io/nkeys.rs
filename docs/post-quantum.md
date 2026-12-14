@@ -27,7 +27,7 @@ naming the missing feature. Their new public items are `is_post_quantum_key`, `a
 The algorithm is a value, not a key type. `Algorithm` (`#[non_exhaustive]`) is Go's `Alg`:
 `Ed25519`, `X25519`, `MlDsa44`, `MlDsa65`, `MlDsa87`, `XWingMlDsa44`, with Go's names
 (`ml-dsa-44`, ...). `KeyPairType` stays the role. `Algorithm` is exported in every build, with or
-without `pq` (decided 2026-12-10), so that `algorithm` can give one there: a build without `pq`
+without `pq`, so that `algorithm` can give one there: a build without `pq`
 reads a key's algorithm from its header as Go's `Algorithm` does, which jwt v2.9.0's checks need
 to reach Go's verdicts.
 
@@ -77,8 +77,7 @@ that before 1.0 unless symmetry is wanted.
 As the rest of the crate: one canonical string per key, after the whitespace around it is trimmed,
 as Go's `From*`, `Inspect` and `DecodeSeed` trim it (Unicode white space; the checks
 `check_public_key`, `is_valid_*`, `check_id`, `id_from_public_key` and `match_public_key_to_id` trim
-nothing, as Go's `IsValid*`, `IDFromPublicKey` and `MatchPublicKeyToID` do not). The crate trimmed
-nothing until the user revisited board decision Nkeys_Rs Q4 on 2026-12-10. Headers, reserved bits,
+nothing, as Go's `IsValid*`, `IDFromPublicKey` and `MatchPublicKeyToID` do not). Headers, reserved bits,
 role/algorithm pairs and payload lengths are Go's `decodeHeader` and `decodeSeedRaw`. The classical
 paths keep going through the Aeneas-checked `codec.rs`; the post-quantum codec is a new module,
 `pqcodec.rs`, outside that check, reusing the core's base32 and CRC. A string goes to it only if it

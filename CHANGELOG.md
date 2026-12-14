@@ -16,8 +16,7 @@ All notable changes to nats-nkeys are recorded here.
   `decode_key`, ignore whitespace before and after the key, as Go's `FromSeed`, `FromCurveSeed`,
   `FromPublicKey`, `DecodeSeed` and `Inspect` do (Unicode white space, `char::is_whitespace`,
   the set of Go's `unicode.IsSpace`). The key is that of the canonical string. They refused such
-  input before; the user revisited board decision Nkeys_Rs Q4 (canonical strings only) on
-  2026-12-10. Whitespace inside a key is still refused, including the CR and LF Go's xkv1 `Seal`
+  input before. Whitespace inside a key is still refused, including the CR and LF Go's xkv1 `Seal`
   and `Open` drop from a peer string. `check_public_key`, the `is_valid_*` functions,
   `check_id`, `id_from_public_key` and `match_public_key_to_id` trim nothing, as Go's
   `IsValidPublic*Key`, `IsValid*ID`, `IDFromPublicKey` and `MatchPublicKeyToID` do not. The
@@ -43,7 +42,7 @@ All notable changes to nats-nkeys are recorded here.
   and `XKey::from_public_key` an X-Wing key without `xkeys-pq`. The module-level `from_public_key`
   and `decode_seed`, which give 32-byte keys only, refuse every post-quantum string, whatever its
   kind, with `ErrorKind::InvalidAlgorithm` in every build, as Go's `Decode` and `DecodeSeed` refuse
-  one with `ErrInvalidAlgorithm` (decided 2026-12-10). The new `is_post_quantum_key` tells such
+  one with `ErrInvalidAlgorithm`. The new `is_post_quantum_key` tells such
   strings apart in every build.
 - The `pq` feature: ML-DSA-44, ML-DSA-65 and ML-DSA-87 key pairs (`KeyPair::MlDsa`,
   `mldsa::KeyPair`) in the formats of Go nkeys v0.5: post-quantum seeds, public keys and IDs,

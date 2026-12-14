@@ -106,8 +106,7 @@ points. Nine have whitespace before or after a key (`public/crlf/lf-end`, `crlf-
 `public/non-alphabet/space-end`, `seed/crlf/lf-end`, `crlf-end`, `seed/non-alphabet/space-end`,
 `tab-end`, `pair/crlf/crlf-end`): the spec refuses them, and the crate trims the whitespace, as Go
 nkeys v0.5.0's `FromPublicKey`, `FromSeed` and `DecodeSeed` do, and gives the spec's key for the
-canonical string left. The crate trims since the user revisited board decision Nkeys_Rs Q4 on
-2026-12-10.
+canonical string left.
 It does not offer encodes whose prefix is not a role or whose key is not 32 bytes, which its
 encoders' types rule out (`not-offered.txt`). Built without the `xkeys` feature, it does not
 offer curve key pairs either (`not-offered-without-xkeys.txt`, which the harness adds only

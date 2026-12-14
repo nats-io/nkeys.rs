@@ -80,8 +80,7 @@ inside the key (Go's own `IsValidPublicCurveKey` refuses that string too). The c
 `check_id`, `is_valid_*_id`, `id_from_public_key`, `match_public_key_to_id`) trim nothing, as Go's
 `IsValidPublic*Key`, `IsValid*ID`, `IDFromPublicKey` and `MatchPublicKeyToID` do not.
 
-The crate read only the canonical string, trimming nothing, until the board decision behind that
-(Nkeys_Rs Q4) was revisited on 2026-12-10 to match Go nkeys v0.5.1.
+The crate trims whitespace around a key string, as Go nkeys v0.5.1 does.
 
 An Ed25519 public key that is a small-order point, as Go nkeys v0.4.17 refuses, or not a curve
 point at all is refused when it is parsed. Neither rule applies to curve (`X`) keys.
