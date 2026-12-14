@@ -19,7 +19,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        # 1.85 is the minimum supported Rust version.
+        # 1.85 is the minimum supported Rust version of the default build and of xkeys; pq and
+        # xkeys-pq need 1.94 (see the msrv jobs), so they run on stable here.
         toolchain: ["1.85.0", stable]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,21 +29,36 @@ jobs:
       - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
       - run: cargo +${{ matrix.toolchain }} test --locked
       - run: cargo +${{ matrix.toolchain }} test --locked --features xkeys
-      - run: cargo +${{ matrix.toolchain }} test --locked --features pq
-      # xkeys-pq needs 1.87 (ctutils past RUSTSEC-2026-0385, through x-wing); stable here, and
-      # 1.87 in the msrv-xkeys-pq job.
+      # pq needs 1.94 (libcrux-platform 0.0.4 calls core::arch::x86_64::__cpuid outside unsafe,
+      # which compilers before 1.94 refuse on x86_64); xkeys-pq needs 1.94 too (it also
+      # needs 1.87 for ctutils past RUSTSEC-2026-0385, through x-wing). Stable here, and 1.94 in
+      # the msrv-pq and msrv-xkeys-pq jobs.
+      - if: matrix.toolchain == 'stable'
+        run: cargo +stable test --locked --features pq
       - if: matrix.toolchain == 'stable'
         run: cargo +stable test --locked --features xkeys-pq
 
-  msrv-xkeys-pq:
-    # The minimum Rust version of the xkeys-pq feature, 1.87, which is above the crate's 1.85.
+  msrv-pq:
+    # The minimum Rust version of the pq feature, 1.94, which is above the crate's 1.85. On
+    # x86_64 Linux, where libcrux-platform's cpuid code is built; 1.93 fails there.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install 1.87.0 --profile minimal
-      - run: cargo +1.87.0 test --locked --features xkeys-pq
+      - run: rustup toolchain install 1.94.0 --profile minimal
+      - run: cargo +1.94.0 test --locked --features pq
+
+  msrv-xkeys-pq:
+    # The minimum Rust version of the xkeys-pq feature, 1.94, which is above the crate's 1.85
+    # (and above the 1.87 that ctutils and ml-kem need).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.94.0 --profile minimal
+      - run: cargo +1.94.0 test --locked --features xkeys-pq
 
   aws-lc:
     # The aws-lc signing backend: aws-lc-rs on AWS-LC's default build (aws-lc) on every OS, and
@@ -64,7 +80,7 @@ jobs:
       - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
       - run: cargo +${{ matrix.toolchain }} test --locked --features aws-lc
       - run: cargo +${{ matrix.toolchain }} test --locked --features xkeys,aws-lc
-      # xkeys-pq needs 1.87, so its aws-lc test runs on stable only.
+      # xkeys-pq needs 1.94, so its aws-lc test runs on stable only.
       - if: matrix.toolchain == 'stable'
         run: cargo +stable test --locked --features xkeys-pq,aws-lc
       - if: runner.os != 'Windows'

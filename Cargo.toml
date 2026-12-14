@@ -71,8 +71,8 @@ sha2 = { version = "0.11.0", default-features = false, optional = true }
 # caller-supplied randomness, which `seal` feeds from getrandom and `seal_with_randomness` from
 # the caller; `zeroize` wipes the decapsulation key. Default features off: no rand_core RNG.
 # It brings ml-kem and, through it and digest, ctutils: every ctutils release past
-# RUSTSEC-2026-0385, and ml-kem 0.3.4 and later, need Rust 1.87, so `xkeys-pq` does too (the
-# floors below hold dependents to them).
+# RUSTSEC-2026-0385, and ml-kem 0.3.4 and later, need Rust 1.87; `pq`, and so `xkeys-pq`, need Rust 1.94, for libcrux-platform on x86_64
+# (the floors below hold dependents to the ctutils and ml-kem ones).
 x-wing = { version = "0.1.1", default-features = false, features = ["hazmat", "zeroize"], optional = true }
 # The HPKE key schedule of xkv2 (RFC 9180, HKDF-SHA256) and the X-Wing seed expansion, under
 # `xkeys-pq`.
@@ -81,7 +81,8 @@ hkdf = { version = "0.13.0", default-features = false, optional = true }
 # 0.4.4 is the first release past RUSTSEC-2026-0385 (non-constant-time masks), and ml-kem 0.3.4
 # the first to harden its reductions with it. A library's lock file reaches no dependent, so
 # without these floors a dependent on Rust 1.85 or 1.86 would resolve the affected ctutils 0.4.2
-# and ml-kem 0.3.3; with them it gets Cargo's rust-version error, since both need Rust 1.87.
+# and ml-kem 0.3.3; with them it gets Cargo's rust-version error, since both need Rust 1.87
+# (xkeys-pq as a whole needs 1.94, but Cargo's check sees only each package's rust-version).
 ctutils = { version = "0.4.4", default-features = false, optional = true }
 ml-kem = { version = "0.3.4", default-features = false, optional = true }
 # The HPKE AEAD of xkv2, AES-256-GCM, under `xkeys-pq`. Default features off: they pull getrandom

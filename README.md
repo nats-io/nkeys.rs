@@ -416,7 +416,7 @@ ciphertext: 3,560 bytes more than the plaintext. The crate opens Go's xkv2 test 
   randomness for two messages to the same recipient reveals both. Go's `SealWithRand` refuses
   caller randomness for xkv2.
 - The HPKE key schedule is written here from RFC 9180 over hkdf and aes-gcm. (The `hpke` crate
-  needs Rust 1.87, above the crate's 1.85; `xkeys-pq` now needs 1.87 too, so moving to it is an
+  needs Rust 1.87, above the crate's 1.85; `xkeys-pq` now needs 1.94, so moving to it is an
   option.) A unit test runs the crate's own key schedule, export and base nonce on RFC 9180's test
   vector A.1.1 (whose suite differs from xkv2's only in the suite identifier and the AES key
   length, both parameters of that code), with an AES-128-GCM seal at sequence 0 built in the test;
@@ -636,12 +636,17 @@ parsers, which take the contents, are there.
 | `xkeys-pq` | off | turns on `xkeys` and `pq`: X-Wing curve keys and the xkv2 sealed format |
 | `fips` | off | the same through AWS-LC's FIPS code line, aws-lc-fips-sys (not a validated module; needs CMake, Perl and Go, on Windows also Ninja and libclang, and on Windows x86_64 also NASM); nothing on wasm32 |
 
-The minimum supported Rust version is 1.85, and 1.87 with `xkeys-pq`: x-wing reaches ctutils
-through ml-kem and digest, and every ctutils release past RUSTSEC-2026-0385 (non-constant-time
-masks) needs 1.87, as does ml-kem 0.3.4 and later, which harden its reductions with them. With
+The minimum supported Rust version is 1.85 for the default build and `xkeys`, and 1.94 with `pq`
+and with `xkeys-pq`. `pq` needs 1.94 because libcrux-ml-dsa 0.0.12 pins libcrux-platform 0.0.4,
+which calls `core::arch::x86_64::__cpuid` outside an `unsafe` block; compilers before 1.94 refuse
+that on x86_64 (1.93 does, 1.94 accepts it), while other targets, such as aarch64, never build the
+call, which is why a build there can pass on 1.85. `xkeys-pq` turns on
+`pq`, so it needs 1.94 too; it would need only 1.87 without that: x-wing reaches ctutils through
+ml-kem and digest, and every ctutils release past RUSTSEC-2026-0385 (non-constant-time masks)
+needs 1.87, as does ml-kem 0.3.4 and later, which harden their reductions with them. With
 `xkeys-pq` the crate asks for ctutils 0.4.4 and ml-kem 0.3.4 at least, so every dependent's
-resolution gets them: a dependent on Rust 1.85 or 1.86 gets Cargo's rust-version error rather than
-the affected ctutils 0.4.2. (A library's lock file reaches no dependent; this crate's own lock
+resolution gets them: a dependent on a Rust older than 1.87 gets Cargo's rust-version error rather
+than the affected ctutils 0.4.2. (A library's lock file reaches no dependent; this crate's own lock
 pins ctutils 0.4.9 and ml-kem 0.3.6 for its CI.)
 
 ## Dependencies
@@ -718,8 +723,8 @@ without `xkeys` (`fips` on Linux and macOS only). It also checks the crate witho
 dev-dependencies, and runs cargo-deny on the default features (`deny.toml`, no advisory
 exception), on `xkeys` (`deny-xkeys.toml`, the one exception above), on `aws-lc` and `fips`
 (`deny-aws-lc.toml`, no exception, with AWS-LC's licences), and on `pq` and `xkeys-pq`
-(`deny-pq.toml`, the `xkeys` exception). It tests `pq` on 1.85 and stable, and `xkeys-pq` on 1.87
-and stable, also with `aws-lc`.
+(`deny-pq.toml`, the `xkeys` exception). It tests the default build and `xkeys` on 1.85 and stable,
+and `pq` and `xkeys-pq` on 1.94 and stable, `xkeys-pq` also with `aws-lc`.
 
 ## The verified core
 
