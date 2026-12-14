@@ -165,6 +165,11 @@ jobs:
       - run: sudo apt-get install -y libclang-dev
       - run: rustup toolchain install stable --profile minimal
       - run: cargo +stable install cargo-spellcheck --locked --version 0.15.5
+        env:
+          # cargo-spellcheck 0.15.5 locks onig_sys 69.8.1, whose C code declares function
+          # pointers with empty parentheses. The runner's GCC compiles C23 by default, where `()`
+          # means no arguments, and refuses the build; C17 is what that code was written for.
+          CFLAGS: -std=gnu17
       - run: cargo +stable spellcheck --code 1
 
   feature-powerset:
