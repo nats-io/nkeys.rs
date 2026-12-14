@@ -57,8 +57,7 @@ All notable changes to nats-nkeys are recorded here.
   `new_with_algorithm` and `from_raw_seed`. `KeyPair::new` and the `new_user` family still make
   Ed25519 keys. `pq` is a default feature, as Go nkeys always supports ML-DSA keys, so the default
   build carries ML-DSA; `default-features = false` gives the Ed25519-only build. The crate needs
-  Rust 1.94 (`rust-version`): libcrux-platform, which libcrux-ml-dsa pins, does not build on
-  x86_64 with an older compiler.
+  Rust 1.88 (`rust-version`), the minimum of the libcrux 0.0.13 crates.
 - The `xkeys-pq` feature, which turns on `xkeys` and `pq`: X-Wing curve keys in `XKey`
   (`SXPQW…`, `XPQW…`) and Go nkeys v0.5's xkv2 sealed format, with `XKey::new_with_algorithm`,
   `XKey::from_raw_seed`, `XKey::algorithm`, `XKey::id` and `XKey::seal_with_randomness`.

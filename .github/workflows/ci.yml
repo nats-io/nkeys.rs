@@ -19,10 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        # 1.94 is the minimum supported Rust version: pq, a default feature, needs it (libcrux-platform
-        # calls core::arch::x86_64::__cpuid outside unsafe, which compilers before 1.94 refuse on
-        # x86_64; 1.93 fails). The ubuntu and windows legs are x86_64.
-        toolchain: ["1.94.0", stable]
+        # 1.88 is the minimum supported Rust version: the libcrux 0.0.13 crates behind pq, a
+        # default feature, declare it. The ubuntu and windows legs are x86_64.
+        toolchain: ["1.88.0", stable]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,7 +45,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        toolchain: ["1.94.0", stable]
+        toolchain: ["1.88.0", stable]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
