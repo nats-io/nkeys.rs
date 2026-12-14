@@ -1,0 +1,45 @@
+# libFuzzer dictionary for the nats-nkeys fuzz targets: the parts nkey strings, credentials files
+# and sealed messages are made of.
+
+# Role letters and seed prefixes.
+"O"
+"A"
+"U"
+"N"
+"C"
+"X"
+"P"
+"SO"
+"SA"
+"SU"
+"SN"
+"SC"
+"SX"
+# The base32 alphabet's digits, and what canonical decoding refuses.
+"2"
+"7"
+"="
+"\x0d\x0a"
+"\x0a"
+# Credentials-file decorations.
+"-----BEGIN NATS USER JWT-----"
+"------END NATS USER JWT------"
+"-----BEGIN USER NKEY SEED-----"
+"------END USER NKEY SEED------"
+"------"
+"eyJ0eXAiOiJKV1QiLCJhbGciOiJlZDI1NTE5LW5rZXkifQ."
+"*************************************************************"
+# The sealed-message version.
+"xkv1"
+"xkv2"
+# Post-quantum headers: <Role>PQ<Param> and S<Role>PQ<Param>, private keys PPQ<Param>.
+"PQ"
+"UPQ2"
+"APQ3"
+"OPQ5"
+"XPQW"
+"SUPQ2"
+"SAPQ3"
+"SOPQ5"
+"SXPQW"
+"PPQ2"

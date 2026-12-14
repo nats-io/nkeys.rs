@@ -1,0 +1,10 @@
+# Cases nats-nkeys does not offer when built without the xkeys feature; the harness adds this
+# list to not-offered.txt only then. See README.md in this directory.
+
+# Curve key pairs. KeyPair holds Ed25519 keys only and refuses a curve seed (the harness checks
+# that it does, with IncorrectKeyType); curve key pairs are XKeys, which come with the xkeys
+# feature, and with it these cases run through XKey::from_seed.
+pair/valid/rfc7748-alice
+pair/valid/rfc7748-bob
+pair/valid/derived-5
+pair/valid/derived-6

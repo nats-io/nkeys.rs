@@ -1,0 +1,89 @@
+name: Go nkeys drift
+
+# Weekly, and by hand: write the Go vectors again with the latest Go nkeys release, in a
+# throwaway copy of govectors, and run the crate's Go-vector tests against them. The job fails,
+# with the new version and the diff in its summary, if the vectors or any verdict change.
+#
+# It reads only: it opens no pull request, makes no commit and holds no write token, and the
+# checkout keeps no credentials while fetched code runs. When it fails, a maintainer bumps the
+# pin in govectors/go.mod, regenerates tests/data/go-vectors.json and commits by hand.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - run: rustup toolchain install stable --profile minimal
+      - name: Write the vectors with the latest Go nkeys, in a throwaway copy
+        id: regenerate
+        continue-on-error: true
+        run: |
+          tree="$RUNNER_TEMP/tree"
+          mkdir -p "$tree/tests/data"
+          cp -R govectors "$tree/govectors"
+          cp -R tests/data/ed25519 "$tree/tests/data/ed25519"
+          cd "$tree/govectors"
+          go get github.com/nats-io/nkeys@latest 2> "$RUNNER_TEMP/generator.log"
+          go mod tidy 2>> "$RUNNER_TEMP/generator.log"
+          echo "version=$(go list -m -f '{{.Version}}' github.com/nats-io/nkeys)" >> "$GITHUB_OUTPUT"
+          go run . > "$RUNNER_TEMP/go-vectors.json" 2>> "$RUNNER_TEMP/generator.log"
+      - name: Run the crate's Go-vector tests against them
+        id: tests
+        if: steps.regenerate.outcome == 'success'
+        continue-on-error: true
+        env:
+          NATS_NKEYS_GO_VECTORS: ${{ runner.temp }}/go-vectors.json
+        run: |
+          cargo +stable test --locked --test go_vectors
+          cargo +stable test --locked --features xkeys --test go_vectors
+      - name: Compare with the committed vectors
+        if: always()
+        env:
+          VERSION: ${{ steps.regenerate.outputs.version }}
+          REGENERATE: ${{ steps.regenerate.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          pinned=$(sed -n 's/^require github.com\/nats-io\/nkeys \(.*\)$/\1/p' govectors/go.mod)
+          {
+            echo "## Go nkeys drift"
+            echo
+            echo "Pinned: $pinned. Latest: ${VERSION:-unknown}. Generator: $REGENERATE. Crate tests against the new vectors: ${TESTS:-not run}."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$REGENERATE" != success ]; then
+            {
+              echo
+              echo "The generator failed with the latest Go nkeys:"
+              echo
+              echo '```'
+              tail -n 200 "$RUNNER_TEMP/generator.log" || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::govectors failed with Go nkeys ${VERSION:-latest}; see the job summary."
+            exit 1
+          fi
+          if cmp -s "$RUNNER_TEMP/go-vectors.json" tests/data/go-vectors.json && [ "$TESTS" = success ]; then
+            echo "No change." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo
+            echo '```diff'
+            diff -u tests/data/go-vectors.json "$RUNNER_TEMP/go-vectors.json" | head -n 400 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::The Go vectors changed with Go nkeys $VERSION; bump govectors/go.mod and regenerate by hand."
+          exit 1

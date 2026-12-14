@@ -1,0 +1,70 @@
+# Fuzz targets for nats-nkeys, run with cargo-fuzz on a nightly toolchain:
+#
+#   cargo +nightly fuzz run <target>
+#
+# Not part of the crate's package or workspace.
+[package]
+name = "nats-nkeys-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.10"
+nats-nkeys = { path = "..", features = ["xkeys-pq"] }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "decode_public_key"
+path = "fuzz_targets/decode_public_key.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_seed"
+path = "fuzz_targets/decode_seed.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "creds"
+path = "fuzz_targets/creds.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "open"
+path = "fuzz_targets/open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "round_trip"
+path = "fuzz_targets/round_trip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_key"
+path = "fuzz_targets/decode_key.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "open_xkv2"
+path = "fuzz_targets/open_xkv2.rs"
+test = false
+doc = false
+bench = false

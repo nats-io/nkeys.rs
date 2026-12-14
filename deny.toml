@@ -1,0 +1,34 @@
+# cargo-deny for nats-nkeys with its default features, without dev-dependencies:
+#
+#   cargo deny --config deny.toml check
+#
+# No advisory exception: with default features the tree holds no flagged version. The xkeys
+# feature has its own config, deny-xkeys.toml, whose one exception would otherwise cover this
+# graph too, since an exception names an advisory, not a feature.
+
+[graph]
+exclude-dev = true
+
+[advisories]
+ignore = []
+yanked = "deny"
+
+[licenses]
+allow = ["Apache-2.0", "MIT", "BSD-3-Clause", "Unicode-3.0"]
+# libloading comes in only through crabgrind, a dependency of libcrux-secrets under
+# cfg(valgrind_ct_test), libcrux's own constant-time test build; it is never built here. The
+# default features include pq, which brings libcrux. deny-pq.toml and deny-aws-lc.toml allow the
+# same license for the same crate.
+exceptions = [
+    { crate = "libloading", allow = ["ISC"] },
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

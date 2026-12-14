@@ -1,0 +1,172 @@
+[package]
+name = "nats-nkeys"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+description = "NATS nkeys: Ed25519 and ML-DSA identities and curve keys, in the nkeys string encoding"
+repository = "https://github.com/nats-io/nkeys.rs"
+documentation = "https://docs.rs/nats-nkeys"
+readme = "README.md"
+keywords = ["nats", "nkeys", "ed25519", "authentication", "post-quantum"]
+categories = ["cryptography", "authentication"]
+# The tests and the data they read. govectors/, fuzz/ and the ed25519-speccheck file, which only
+# govectors reads, stay out of the package.
+include = [
+    "/src/**",
+    "/tests/*.rs",
+    "/tests/data/README.md",
+    "/tests/data/deviations.txt",
+    "/tests/data/not-offered.txt",
+    "/tests/data/not-offered-without-xkeys.txt",
+    "/tests/data/nkeys-vectors.json",
+    "/tests/data/go-vectors.json",
+    "/tests/data/go-pq-vectors.json",
+    "/tests/data/hpke-xwing-vector.json",
+    "/tests/data/LICENSE-go",
+    "/tests/data/ed25519/wycheproof-ed25519_test.json",
+    "/Cargo.toml",
+    "/LICENSE",
+    "/README.md",
+    "/CHANGELOG.md",
+]
+
+[dependencies]
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
+# Used directly for the canonical-S check in `verify` and, under `xkeys-pq`, the all-zero X25519
+# check of an xkv2 seal (`MontgomeryPoint`). ed25519-dalek 3.0.0 asks for
+# curve25519-dalek ^5.0.0, which admits 5.0.0, affected by RUSTSEC-2026-0620; this floor keeps it
+# out of every dependent's resolution.
+curve25519-dalek = { version = "5.1.0", default-features = false }
+zeroize = { version = "1.9.1", default-features = false, features = ["alloc"] }
+
+# The xkv1 box of curve keys, under `xkeys`: crypto_box's SalsaBox, byte-compatible with Go's
+# Seal and Open. Default features off: they pull getrandom 0.2 and rand_core 0.6, and break
+# wasm32-unknown-unknown; nonces and seeds come from getrandom 0.4 above.
+crypto_box = { version = "0.9.1", default-features = false, features = ["salsa20", "alloc"], optional = true }
+# The curve25519-dalek 4 line crypto_box uses. The floor keeps RUSTSEC-2024-0344 out; 4.1.3 is
+# itself within RUSTSEC-2026-0620's range (see the README). `precomputed-tables` keeps
+# crypto_box's public-key derivation off the vector backend that advisory is about.
+# `legacy_compatibility` only makes `Scalar::from_bits` public, which src/xkeys.rs uses to work
+# around a crypto_box 0.9.1 defect: its `SecretKey::from_bytes` reduces the clamped scalar, so X25519
+# with a peer outside the prime-order subgroup differs from RFC 7748 and from Go. Drop the
+# feature when a stable crypto_box release has the fix (RustCrypto/nacl-compat#177). `zeroize`
+# wipes the scalar and the shared secret of the all-zero check in src/xkeys.rs; crypto_box 0.9.1
+# already turns it on, and it is named here so the wiping does not depend on that.
+curve25519-dalek-4 = { package = "curve25519-dalek", version = "4.1.3", default-features = false, features = ["precomputed-tables", "legacy_compatibility", "zeroize"], optional = true }
+# The constant-time comparison of the all-zero X25519 check in `seal` and `open`, under `xkeys`.
+subtle = { version = "2.6.1", default-features = false, optional = true }
+
+# ML-DSA-44, ML-DSA-65 and ML-DSA-87 (FIPS 204), under `pq`: Cryspen's libcrux. Its README says
+# the portable and AVX2 code for field arithmetic, NTT polynomial arithmetic and serialization is
+# formally verified with hax and F*; on aarch64 it signs and verifies with its NEON code, which
+# that claim does not cover. It signs with a FIPS 204 context and builds keys from the 32-byte
+# seed ξ, both of which Go nkeys' ML-DSA keys rely on. Default features off: `std` reaches only
+# tls_codec, which is not used. 0.0.13 is past RUSTSEC-2026-0125 and RUSTSEC-2026-0126.
+libcrux-ml-dsa = { version = "0.0.13", default-features = false, features = ["mldsa44", "mldsa65", "mldsa87"], optional = true }
+# SHA-256, SHA-384 and SHA-512 of the post-quantum key IDs, under `pq`. Already in the tree
+# through ed25519-dalek.
+sha2 = { version = "0.11.0", default-features = false, optional = true }
+
+# X-Wing (MLKEM768-X25519) for the xkv2 sealed format, under `xkeys-pq`: RustCrypto's x-wing,
+# the KEM Go's crypto/hpke calls MLKEM768X25519. `hazmat` makes public the encapsulation from
+# caller-supplied randomness, which `seal` feeds from getrandom and `seal_with_randomness` from
+# the caller; `zeroize` wipes the decapsulation key. Default features off: no rand_core RNG.
+# It brings ml-kem and, through it and digest, ctutils: every ctutils release past
+# RUSTSEC-2026-0385, and ml-kem 0.3.4 and later, need Rust 1.87 (the crate as a whole needs 1.88,
+# for libcrux 0.0.13; see `rust-version`).
+x-wing = { version = "0.1.1", default-features = false, features = ["hazmat", "zeroize"], optional = true }
+# The HPKE key schedule of xkv2 (RFC 9180, HKDF-SHA256) and the X-Wing seed expansion, under
+# `xkeys-pq`.
+hkdf = { version = "0.13.0", default-features = false, optional = true }
+# Floors, under `xkeys-pq`, for two crates x-wing brings in; neither is used directly. ctutils
+# 0.4.4 is the first release past RUSTSEC-2026-0385 (non-constant-time masks), and ml-kem 0.3.4
+# the first to harden its reductions with it; ml-kem 0.3.4 needs module-lattice 0.2.4, which needs
+# ctutils 0.4.7, so that is the floor that resolves with ml-kem 0.3.4 at its own. A library's lock file reaches no dependent, so
+# without these floors a dependent whose own lock file pins them could keep the affected ctutils
+# 0.4.2 and ml-kem 0.3.3; with them its resolution moves past both.
+ctutils = { version = "0.4.7", default-features = false, optional = true }
+ml-kem = { version = "0.3.4", default-features = false, optional = true }
+# The HPKE AEAD of xkv2, AES-256-GCM, under `xkeys-pq`. Default features off: they pull getrandom
+# through aead; nonces come from the HPKE key schedule.
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"], optional = true }
+
+# Key generation exists only where the operating system offers randomness: everywhere but
+# wasm32-unknown-unknown. A target-gated dependency, not a Cargo feature, so no dependent can
+# turn it on where getrandom cannot build without a JavaScript backend.
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+getrandom = "0.4.2"
+
+# The aws-lc signing backend (`aws-lc` and `fips`). aws-lc-rs does not build for wasm32, so
+# there the features change nothing and ed25519-dalek signs.
+#
+# Maintaining the lock: aws-lc-fips-sys builds with bindgen 0.73, which accepts syn 2 or 3 and
+# prettyplease 0.2 or 0.3 independently, though prettyplease 0.3 needs syn 3. `cargo update` can
+# move bindgen's edge to syn 2 while prettyplease stays on 0.3, and `--features fips` then fails to
+# build. After any `cargo update`, check that bindgen's entry in Cargo.lock (and fuzz/Cargo.lock)
+# names "syn 3.0.10", and run `cargo test --locked --features xkeys,fips`.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+aws-lc-rs = { version = "1.19.0", default-features = false, optional = true }
+
+# Windows x86_64 builds of aws-lc-sys (the aws-lc feature) use the NASM objects it ships, rather
+# than needing NASM installed. aws-lc-fips-sys ships none, so this does not cover fips.
+[target.'cfg(windows)'.dependencies]
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["prebuilt-nasm"], optional = true }
+
+[features]
+# Post-quantum signing keys are on by default, as Go nkeys always supports them. Build with
+# `default-features = false` for the Ed25519-only crate.
+default = ["pq"]
+# Curve (X25519) keys and the xkv1 sealed format: `XKey`.
+xkeys = ["dep:crypto_box", "dep:curve25519-dalek-4", "dep:subtle"]
+# Sign and verify Ed25519 with aws-lc-rs on its default build, AWS-LC, rather than ed25519-dalek.
+aws-lc = ["dep:aws-lc-rs", "aws-lc-rs/aws-lc-sys"]
+# Sign and verify Ed25519 with aws-lc-rs on its FIPS build, aws-lc-fips-sys: AWS-LC's FIPS code
+# line in FIPS mode, not by itself the validated module (see the README). Needs CMake, Perl and Go
+# to build, on Windows also Ninja and libclang, and on Windows x86_64 also NASM. With both
+# features on, aws-lc-rs uses the FIPS build.
+fips = ["dep:aws-lc-rs", "aws-lc-rs/fips"]
+# Post-quantum signing keys (on by default), byte-compatible with Go nkeys: ML-DSA-44, ML-DSA-65 and ML-DSA-87
+# key pairs of every signing role, their seed, public-key and ID strings, and signing with a
+# FIPS 204 context.
+pq = ["dep:libcrux-ml-dsa", "dep:sha2"]
+# Post-quantum curve keys: X-Wing plus ML-DSA-44 `XKey`s and the xkv2 sealed format of Go
+# nkeys. Turns on `xkeys` and `pq`.
+xkeys-pq = [
+    "xkeys",
+    "pq",
+    "dep:x-wing",
+    "dep:hkdf",
+    "dep:aes-gcm",
+    "dep:ctutils",
+    "dep:ml-kem",
+    # SHA-256's state and the block buffer wipe on drop (sha2's `zeroize` turns on digest's and
+    # block-buffer's), so every HKDF's HMAC state does: keyed with the PRK of an X-Wing master seed
+    # or of the HPKE secret, it is as good as the key.
+    "sha2/zeroize",
+]
+
+[[example]]
+name = "interop"
+required-features = ["xkeys"]
+
+[dev-dependencies]
+serde_json = "1.0.100"
+# The crate users move from, for the differential tests (tests/differential.rs). It turns on
+# features of its own in shared dependencies, so CI also checks the crate without
+# dev-dependencies.
+wasmcloud-nkeys = { package = "nkeys", version = "=0.4.5", features = ["xkeys"] }
+# Already in the tree through ed25519-dalek; the vectors test checks the vendored file's digest.
+sha2 = "0.11.0"
+
+[lints.rust]
+# The library forbids unsafe code itself (`#![forbid(unsafe_code)]` in src/lib.rs). Here it is
+# denied, so the one test that needs it, an allocator that inspects freed memory, can allow it.
+unsafe_code = "deny"
+missing_docs = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
+
+[package.metadata.docs.rs]
+features = ["xkeys-pq"]
+rustdoc-args = ["--cfg", "docsrs"]
+

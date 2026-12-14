@@ -1,0 +1,39 @@
+# cargo-deny for nats-nkeys with the pq and xkeys-pq features, without dev-dependencies:
+#
+#   cargo deny --config deny-pq.toml check
+#
+# xkeys-pq turns on xkeys, so this graph holds curve25519-dalek 4.1.3 through crypto_box and needs
+# deny-xkeys.toml's one exception, RUSTSEC-2026-0620; the README gives the reasoning. pq adds
+# libcrux-ml-dsa and its libcrux crates, xkeys-pq x-wing (ml-kem, x25519-dalek, sha3, shake),
+# hkdf and aes-gcm; every one is under a license deny.toml allows. libcrux's dependencies under
+# cfg(hax) (hax-lib, core-models, and through them serde and serde_json) and
+# cfg(valgrind_ct_test) (crabgrind) are in the graph cargo-deny reads but never built.
+
+[graph]
+exclude-dev = true
+features = ["pq", "xkeys-pq"]
+
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 comes in only with xkeys, through crypto_box: X25519 (Montgomery ladder) only, and 4.1.3 compiles the affected AVX-512 backend only on nightly; see README" },
+]
+yanked = "deny"
+
+[licenses]
+allow = ["Apache-2.0", "MIT", "BSD-3-Clause", "Unicode-3.0"]
+# libloading comes in only through crabgrind, a dependency of libcrux-secrets under
+# cfg(valgrind_ct_test), libcrux's own constant-time test build; it is never built here.
+# deny-aws-lc.toml allows the same license for the same crate.
+exceptions = [
+    { crate = "libloading", allow = ["ISC"] },
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

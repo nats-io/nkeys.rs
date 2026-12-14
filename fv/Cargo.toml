@@ -1,0 +1,25 @@
+# The codec core on its own, for Charon and Aeneas. Not published and not part of the crate's
+# package: `lib.rs` includes `../src/codec.rs`, the file the crate ships, verbatim. This crate
+# has no dependencies and is `#![no_std]`, so the core compiling here is the check that it
+# depends on `core` alone. Run `scripts/check-aeneas.sh`.
+[package]
+name = "nats_nkeys_core"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+
+# Declared only so that `cfg(feature = "xkeys")` in src/codec.rs names a known feature here; it
+# changes nothing in this crate.
+[features]
+xkeys = []
+
+[workspace]
+
+[package.metadata.charon]
+preset = "aeneas"
