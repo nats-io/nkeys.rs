@@ -93,8 +93,9 @@ Go's crypto/hpke requires.
 `XKey` gains X-Wing keys: one 32-byte master seed, HKDF-SHA256-expanded into the X-Wing seed and
 the ML-DSA-44 seed; seal is HPKE base mode (X-Wing, HKDF-SHA256, AES-256-GCM) with an ML-DSA-44
 signature of `export || SHA-256(pt)` under the sender context, as in Go. The HPKE key schedule
-is written from RFC 9180 over hkdf and aes-gcm (the `hpke` crate, which has this suite, needs
-Rust 1.87; the crate needs 1.88, so it is an option). A unit test runs it on RFC
+is written from RFC 9180 over hkdf and aes-gcm, not taken from an HPKE crate: it is short and
+pinned by known-answer tests, and a crate would add a dependency and another party to trust
+(the comment above the key schedule in `src/xkv2.rs` says more). A unit test runs it on RFC
 9180's vector A.1.1. As in Go, `seal` refuses a recipient whose X25519 part gives an all-zero shared secret and
 `open` refuses an all-zero decapsulation (x-wing's `DecapsulationKeyRejectNonContrib`).
 `seal_with_randomness` takes the 64 bytes of X-Wing encapsulation randomness and signs with the
