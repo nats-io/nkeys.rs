@@ -743,15 +743,17 @@ exception), on `xkeys` (`deny-xkeys.toml`, the one exception above), on `aws-lc`
 (`deny-pq.toml`, the `xkeys` exception). It tests on 1.88, the minimum supported version, and
 stable, `xkeys-pq` also with `aws-lc`.
 
-## The verified core
+## Kept translatable to Lean
 
 The codec core, `src/codec.rs`, is base32, CRC-16, the prefix and role rules, and the role checks
 of the key pair, which decide before the signature library is called. It is written in the
 subset of Rust that [Charon](https://github.com/AeneasVerif/charon) and
-[Aeneas](https://github.com/AeneasVerif/aeneas) translate to Lean, so it can be proved equal to a
-specification of the format as it ships. `fv/` compiles the file on its own, under `#![no_std]`
-with no dependencies, and `scripts/check-aeneas.sh` runs Charon and Aeneas on it and fails on any
-error, `sorry` or `axiom` in the generated Lean. CI runs the same check.
+[Aeneas](https://github.com/AeneasVerif/aeneas) translate to Lean. `fv/` compiles the file on its
+own, under `#![no_std]` with no dependencies, and `scripts/check-aeneas.sh` runs Charon and Aeneas
+on it and fails on any error, `sorry` or `axiom` in the generated Lean, or on a public function
+with no Lean definition. CI runs the same check. That is all that is checked: this repository
+publishes no proofs, so the check shows that the file can be translated and that the translation
+is free of `sorry` and `axiom`, not that the file is correct.
 
 ```sh
 CHARON=/path/to/charon AENEAS=/path/to/aeneas scripts/check-aeneas.sh
