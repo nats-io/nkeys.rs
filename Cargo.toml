@@ -2,7 +2,7 @@
 name = "nats-nkeys"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.88"
 license = "Apache-2.0"
 description = "NATS nkeys: Ed25519 identities and curve keys with the xkv1 sealed format, in the nkeys string encoding"
 repository = "https://github.com/nats-io/nkeys.rs"
@@ -60,8 +60,8 @@ subtle = { version = "2.6.1", default-features = false, optional = true }
 # formally verified with hax and F*; on aarch64 it signs and verifies with its NEON code, which
 # that claim does not cover. It signs with a FIPS 204 context and builds keys from the 32-byte
 # seed ξ, both of which Go nkeys' ML-DSA keys rely on. Default features off: `std` reaches only
-# tls_codec, which is not used. 0.0.12 is past RUSTSEC-2026-0125 and RUSTSEC-2026-0126.
-libcrux-ml-dsa = { version = "0.0.12", default-features = false, features = ["mldsa44", "mldsa65", "mldsa87"], optional = true }
+# tls_codec, which is not used. 0.0.13 is past RUSTSEC-2026-0125 and RUSTSEC-2026-0126.
+libcrux-ml-dsa = { version = "0.0.13", default-features = false, features = ["mldsa44", "mldsa65", "mldsa87"], optional = true }
 # SHA-256, SHA-384 and SHA-512 of the post-quantum key IDs, under `pq`. Already in the tree
 # through ed25519-dalek.
 sha2 = { version = "0.11.0", default-features = false, optional = true }
@@ -71,8 +71,8 @@ sha2 = { version = "0.11.0", default-features = false, optional = true }
 # caller-supplied randomness, which `seal` feeds from getrandom and `seal_with_randomness` from
 # the caller; `zeroize` wipes the decapsulation key. Default features off: no rand_core RNG.
 # It brings ml-kem and, through it and digest, ctutils: every ctutils release past
-# RUSTSEC-2026-0385, and ml-kem 0.3.4 and later, need Rust 1.87 (the crate as a whole needs 1.94,
-# for libcrux-platform on x86_64; see `rust-version`).
+# RUSTSEC-2026-0385, and ml-kem 0.3.4 and later, need Rust 1.87 (the crate as a whole needs 1.88,
+# for libcrux 0.0.13; see `rust-version`).
 x-wing = { version = "0.1.1", default-features = false, features = ["hazmat", "zeroize"], optional = true }
 # The HPKE key schedule of xkv2 (RFC 9180, HKDF-SHA256) and the X-Wing seed expansion, under
 # `xkeys-pq`.

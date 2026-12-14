@@ -9,22 +9,20 @@ ways. Go defines the formats; where this note and Go differ, Go is right and thi
 
 | Feature | Gives | New dependencies |
 |---|---|---|
-| `pq` (default) | ML-DSA-44/65/87 signing keys of every signing role, post-quantum key strings and IDs, signing with a FIPS 204 context | libcrux-ml-dsa 0.0.12, sha2 0.11 (already in the tree) |
+| `pq` (default) | ML-DSA-44/65/87 signing keys of every signing role, post-quantum key strings and IDs, signing with a FIPS 204 context | libcrux-ml-dsa 0.0.13, sha2 0.11 (already in the tree) |
 | `xkeys-pq` | turns on `xkeys` and `pq`; X-Wing + ML-DSA-44 `XKey`s and the xkv2 sealed format | x-wing 0.1.1 (ml-kem, x25519-dalek, sha3, shake), hkdf 0.13, aes-gcm 0.11 |
 
 `pq` is a default feature, as Go nkeys always supports ML-DSA keys, so the default build carries
-libcrux-ml-dsa; `default-features = false` gives the Ed25519-only build. `pq` needs Rust 1.94
-(libcrux-platform 0.0.4, which libcrux-ml-dsa 0.0.12 pins, calls `core::arch::x86_64::__cpuid`
-outside an `unsafe` block, which compilers before 1.94 refuse on x86_64), so the crate's
-`rust-version` is 1.94. On its own `xkeys-pq`'s dependencies need 1.87 (ctutils past
-RUSTSEC-2026-0385, which x-wing reaches, and ml-kem 0.3.4 and later); it asks for ctutils ≥ 0.4.4
-and ml-kem ≥ 0.3.4 so that dependents get them too. The Ed25519-only build, and `xkeys` alone,
-gain no dependency. They recognise post-quantum strings (a codec module compiled in every build,
-without sha2): `parse_decorated_jwt` never returns a post-quantum seed as the JWT,
+libcrux-ml-dsa; `default-features = false` gives the Ed25519-only build. The crate's `rust-version`
+is 1.88, the minimum of the libcrux 0.0.13 crates behind `pq`. On its own `xkeys-pq`'s dependencies
+need 1.87 (ctutils past RUSTSEC-2026-0385, which x-wing reaches, and ml-kem 0.3.4 and later); it
+asks for ctutils ≥ 0.4.4 and ml-kem ≥ 0.3.4 so that dependents get them too. The Ed25519-only build,
+and `xkeys` alone, gain no dependency. They recognise post-quantum strings (a codec module compiled
+in every build, without sha2): `parse_decorated_jwt` never returns a post-quantum seed as the JWT,
 `parse_key_file` finds post-quantum keys, and the constructors refuse a valid one with
-`ErrorKind::PostQuantumNotEnabled`, naming the missing feature. Their new public items are `is_post_quantum_key`, `algorithm`,
-`prefix`, the `Algorithm` type and five `ErrorKind` variants (both types are
-`#[non_exhaustive]`).
+`ErrorKind::PostQuantumNotEnabled`, naming the missing feature. Their new public items are
+`is_post_quantum_key`, `algorithm`, `prefix`, the `Algorithm` type and five `ErrorKind` variants
+(both types are `#[non_exhaustive]`).
 
 ## API
 
@@ -96,7 +94,7 @@ Go's crypto/hpke requires.
 the ML-DSA-44 seed; seal is HPKE base mode (X-Wing, HKDF-SHA256, AES-256-GCM) with an ML-DSA-44
 signature of `export || SHA-256(pt)` under the sender context, as in Go. The HPKE key schedule
 is written from RFC 9180 over hkdf and aes-gcm (the `hpke` crate, which has this suite, needs
-Rust 1.87; the crate needs 1.94, so it is an option). A unit test runs it on RFC
+Rust 1.87; the crate needs 1.88, so it is an option). A unit test runs it on RFC
 9180's vector A.1.1. As in Go, `seal` refuses a recipient whose X25519 part gives an all-zero shared secret and
 `open` refuses an all-zero decapsulation (x-wing's `DecapsulationKeyRejectNonContrib`).
 `seal_with_randomness` takes the 64 bytes of X-Wing encapsulation randomness and signs with the

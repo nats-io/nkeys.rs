@@ -428,11 +428,12 @@ ciphertext: 3,560 bytes more than the plaintext. The crate opens Go's xkv2 test 
   deterministic variant, for known-answer tests and wasm32-unknown-unknown; reusing its
   randomness for two messages to the same recipient reveals both. Go's `SealWithRand` refuses
   caller randomness for xkv2.
-- The HPKE key schedule is written here from RFC 9180 over hkdf and aes-gcm. (The `hpke` crate
-  needs Rust 1.87, which the crate's 1.94 covers, so moving to it is an option.) A unit test runs the crate's own key schedule, export and base nonce on RFC 9180's test
-  vector A.1.1 (whose suite differs from xkv2's only in the suite identifier and the AES key
-  length, both parameters of that code), with an AES-128-GCM seal at sequence 0 built in the test;
-  the crate's AES-256-GCM call is checked by opening Go's xkv2 vector.
+- The HPKE key schedule is written here from RFC 9180 over hkdf and aes-gcm. (The `hpke` crate needs
+  Rust 1.87, which the crate's 1.88 covers, so moving to it is an option.) A unit test runs the
+  crate's own key schedule, export and base nonce on RFC 9180's test vector A.1.1 (whose suite
+  differs from xkv2's only in the suite identifier and the AES key length, both parameters of that
+  code), with an AES-128-GCM seal at sequence 0 built in the test; the crate's AES-256-GCM call is
+  checked by opening Go's xkv2 vector.
 
 ## Signing with AWS-LC: the `aws-lc` and `fips` features
 
@@ -648,12 +649,10 @@ parsers, which take the contents, are there.
 | `xkeys-pq` | off | turns on `xkeys` and `pq`: X-Wing curve keys and the xkv2 sealed format |
 | `fips` | off | the same through AWS-LC's FIPS code line, aws-lc-fips-sys (not a validated module; needs CMake, Perl and Go, on Windows also Ninja and libclang, and on Windows x86_64 also NASM); nothing on wasm32 |
 
-The minimum supported Rust version is 1.94, in every build. `pq`, which is on by default, needs
-it: libcrux-ml-dsa 0.0.12 pins libcrux-platform 0.0.4, which calls `core::arch::x86_64::__cpuid`
-outside an `unsafe` block, and compilers before 1.94 refuse that on x86_64 (1.93 does, 1.94
-accepts it; other targets, such as aarch64, never build the call). The Ed25519-only build
-(`default-features = false`) and `xkeys` need no more than 1.85 themselves, but the crate's
-`rust-version` is 1.94 and CI does not build it on an older compiler. `xkeys-pq` would need only
+The minimum supported Rust version is 1.88, in every build. `pq`, which is on by default, needs
+it: the libcrux 0.0.13 crates behind libcrux-ml-dsa declare 1.88, and the crate's own code uses
+let-chains, which are stable from 1.88. The Ed25519-only build (`default-features = false`) has no
+libcrux, but the crate's `rust-version` is 1.88 for it too. `xkeys-pq` would need only
 1.87 by itself: x-wing reaches ctutils through ml-kem and digest, and every ctutils release past
 RUSTSEC-2026-0385 (non-constant-time masks) needs 1.87, as does ml-kem 0.3.4 and later, which
 harden their reductions with them. With `xkeys-pq` the crate asks for ctutils 0.4.4 and ml-kem
@@ -673,7 +672,7 @@ CI.)
 | crypto_box 0.9.1, with `xkeys` | the xkv1 box: `SalsaBox`, default features off |
 | curve25519-dalek, at least 4.1.3, with `xkeys` | the 4.x line crypto_box uses: its floor, `precomputed-tables` (see RUSTSEC-2026-0620 above), `legacy_compatibility` for the crypto_box workaround above, and `zeroize`, which crypto_box 0.9.1 already turns on, named so the wiping of the scalar and of the low-order check's shared secret does not depend on that |
 | subtle 2.6, with `xkeys` | the constant-time comparison of the all-zero X25519 check in `seal` and `open` |
-| libcrux-ml-dsa 0.0.12, with `pq` | ML-DSA-44, ML-DSA-65 and ML-DSA-87, with FIPS 204 contexts and key generation from the 32-byte seed; parts formally verified, as its README says (see above); default features off |
+| libcrux-ml-dsa 0.0.13, with `pq` | ML-DSA-44, ML-DSA-65 and ML-DSA-87, with FIPS 204 contexts and key generation from the 32-byte seed; parts formally verified, as its README says (see above); default features off |
 | sha2 0.11, with `pq` | SHA-256, SHA-384 and SHA-512 of the post-quantum IDs; already in the tree through ed25519-dalek. With `xkeys-pq`, its `zeroize` feature, which makes SHA-256's state, and so the HMAC state of every HKDF, wipe on drop |
 | x-wing 0.1.1, with `xkeys-pq` | X-Wing (MLKEM768-X25519), the KEM of xkv2, with `hazmat` (encapsulation from given randomness) and `zeroize` |
 | hkdf 0.13 and aes-gcm 0.11, with `xkeys-pq` | the HPKE key schedule (RFC 9180) and AEAD of xkv2 |
@@ -736,7 +735,7 @@ without `xkeys` (`fips` on Linux and macOS only), and the Ed25519-only build wit
 dev-dependencies, and runs cargo-deny on the default features, which include `pq` (`deny.toml`, no advisory
 exception), on `xkeys` (`deny-xkeys.toml`, the one exception above), on `aws-lc` and `fips`
 (`deny-aws-lc.toml`, no exception, with AWS-LC's licences), and on `xkeys-pq`
-(`deny-pq.toml`, the `xkeys` exception). It tests on 1.94, the minimum supported version, and
+(`deny-pq.toml`, the `xkeys` exception). It tests on 1.88, the minimum supported version, and
 stable, `xkeys-pq` also with `aws-lc`.
 
 ## The verified core
