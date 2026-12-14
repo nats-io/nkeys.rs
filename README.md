@@ -692,9 +692,9 @@ cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summa
 
 `tests/data/README.md` says where each data file comes from.
 
-- **The nkeys spec's conformance vectors.** The crate agrees with every vector it runs, except
+- **The NATS nkeys conformance vectors.** The crate agrees with every vector it runs, except
   two permitted rejections of Ed25519 keys that are not curve points, and nine keys with
-  whitespace around them, which the spec refuses and the crate reads after trimming, as Go nkeys
+  whitespace around them, which the vectors refuse and the crate reads after trimming, as Go nkeys
   v0.5.1 does (`tests/data/deviations.txt`). Without the `xkeys` feature it does not run the
   curve key pair cases, which need `XKey`.
 - **Go nkeys' vectors** (`tests/go_vectors.rs`), written by the Go program in `govectors/` with
