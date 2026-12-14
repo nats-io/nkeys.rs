@@ -10,6 +10,14 @@ encoding of their seeds and public keys. It is ported from the reference impleme
 nats-nkeys = "0.1"
 ```
 
+The default build carries ML-DSA, the post-quantum signature algorithm, as Go nkeys always does: a
+`KeyPair` can hold Ed25519 or ML-DSA keys. `default-features = false` gives the Ed25519-only
+build, without libcrux-ml-dsa:
+
+```toml
+nats-nkeys = { version = "0.1", default-features = false }
+```
+
 ```rust
 use nats_nkeys::KeyPair;
 
@@ -42,13 +50,13 @@ CRC-16. The post-quantum keys of Go nkeys v0.5 are longer (see
 | `C` | cluster | Ed25519 |
 | `X` | curve key, for sealing payloads | X25519 |
 
-A `KeyPair` holds Ed25519 keys, and with the `pq` feature ML-DSA keys too. It refuses a curve seed
+A `KeyPair` holds Ed25519 keys, and, with the `pq` feature (on by default) ML-DSA keys too. It refuses a curve seed
 or public key rather than reading it as a signing key.
 
 **Post-quantum strings in every build.** Go nkeys v0.5.1 generates post-quantum keys on request
 (`CreatePairWithAlg`; its defaults stay Ed25519 and X25519) and reads them wherever it reads a key
 (`SUPQ2…` seeds, `UPQ2…` public keys, `XPQW…` curve keys). Every build of this crate, with or
-without `pq`, recognises them: `is_post_quantum_key` tells them apart, `parse_key_file` finds them,
+without `pq` (that is, with `default-features = false`), recognises them: `is_post_quantum_key` tells them apart, `parse_key_file` finds them,
 and `parse_decorated_jwt` never hands one out as a JWT. `algorithm` and `prefix` give the
 `Algorithm` and prefix byte of any key string, as Go's `Algorithm` and `Prefix` do: from the header
 alone, so a key of any kind but a seed may have a payload of any length, and nothing is trimmed. A
@@ -194,7 +202,8 @@ error can be logged.
 
 ## Other key types
 
-The top-level `KeyPair` is a key pair over algorithms: Ed25519, and with the `pq` feature ML-DSA.
+The top-level `KeyPair` is a key pair over algorithms: Ed25519, and with the `pq` feature (on by
+default) ML-DSA.
 The concrete types are `nats_nkeys::ed25519::KeyPair` and `nats_nkeys::mldsa::KeyPair`. `KeyPair`,
 `KeyPairType` and `ErrorKind` are `#[non_exhaustive]`. Outside the concrete modules, public keys
 and signatures cross the API as strings, slices and `Vec<u8>`, so other algorithms can be added in
@@ -207,8 +216,11 @@ whose strings run to 4,053 characters (one type for both, as Go has one curve ke
 
 ## Post-quantum keys, under the `pq` feature
 
+The `pq` feature is on by default, as Go nkeys always supports ML-DSA keys. For the Ed25519-only
+build, which has no libcrux-ml-dsa, turn the default features off:
+
 ```toml
-nats-nkeys = { version = "0.1", features = ["pq"] }
+nats-nkeys = { version = "0.1", default-features = false }
 ```
 
 With `pq`, a `KeyPair` also holds ML-DSA-44, ML-DSA-65 and ML-DSA-87 keys (FIPS 204), in the
@@ -268,9 +280,10 @@ and the crate passes every key, ID, signature and context vector of Go's
   (FIPS 204 has no invalid encoding); an X-Wing curve key's ML-KEM-768 part must pass the modulus
   check, as Go requires.
 
-**What `pq` widens.** Cargo turns a feature on for every crate in a build, so if any dependency
-turns on `pq` (a NATS client with post-quantum support will), these accept post-quantum strings
-for all code in the build, as their Go counterparts in Go nkeys v0.5 do: `KeyPair::from_seed`,
+**What `pq` widens.** With `pq` on, which is the default, these accept post-quantum strings, as
+their Go counterparts in Go nkeys v0.5 do. Cargo turns a feature on for every crate in a build, so
+`default-features = false` gives the Ed25519-only build only if no crate in the tree leaves the
+default features on; one that does widens these for all code in the build: `KeyPair::from_seed`,
 `KeyPair::from_public_key`, `check_public_key`, `is_valid_public_key`, the
 `is_valid_public_*_key` functions (`is_valid_public_curve_key` then accepts X-Wing curve keys,
 even without `xkeys-pq`), `parse_decorated_nkey` and `parse_decorated_user_nkey`. In the same way
@@ -416,8 +429,7 @@ ciphertext: 3,560 bytes more than the plaintext. The crate opens Go's xkv2 test 
   randomness for two messages to the same recipient reveals both. Go's `SealWithRand` refuses
   caller randomness for xkv2.
 - The HPKE key schedule is written here from RFC 9180 over hkdf and aes-gcm. (The `hpke` crate
-  needs Rust 1.87, above the crate's 1.85; `xkeys-pq` now needs 1.94, so moving to it is an
-  option.) A unit test runs the crate's own key schedule, export and base nonce on RFC 9180's test
+  needs Rust 1.87, which the crate's 1.94 covers, so moving to it is an option.) A unit test runs the crate's own key schedule, export and base nonce on RFC 9180's test
   vector A.1.1 (whose suite differs from xkv2's only in the suite identifier and the AES key
   length, both parameters of that code), with an AES-128-GCM seal at sequence 0 built in the test;
   the crate's AES-256-GCM call is checked by opening Go's xkv2 vector.
@@ -624,30 +636,30 @@ wasm32-unknown-unknown, which has none; so do ML-DSA's hedged `sign` and `sign_w
 `XKey::seal_with_randomness` for xkv2). There, build key pairs with `KeyPair::new_from_raw` or
 `XKey::new_from_raw` from randomness you supply, and seal with `XKey::seal_with_nonce`. The crate
 builds for wasm32-unknown-unknown and wasm32-wasip2 with each of its features (CI builds the
-default, `xkeys`, `xkeys,aws-lc,fips`, `pq`, `xkeys,pq` and `xkeys-pq,aws-lc,fips`). On
+`--no-default-features`, the default, `xkeys`, `xkeys,aws-lc,fips` and `xkeys-pq,aws-lc,fips`). On
 wasm32-unknown-unknown, `read_key_file` is left out too; `parse_key_file` and the credentials
 parsers, which take the contents, are there.
 
 | Feature | Default | Gives |
 |---|---|---|
+| `pq` | on | ML-DSA-44, ML-DSA-65 and ML-DSA-87 key pairs, post-quantum key strings and IDs, signing contexts, through libcrux-ml-dsa |
 | `xkeys` | off | `XKey`: curve keys and the xkv1 box, through crypto_box 0.9.1 |
 | `aws-lc` | off | Ed25519 signing and verifying through aws-lc-rs on AWS-LC's default build, in place of ed25519-dalek; nothing on wasm32 |
-| `pq` | off | ML-DSA-44, ML-DSA-65 and ML-DSA-87 key pairs, post-quantum key strings and IDs, signing contexts, through libcrux-ml-dsa |
 | `xkeys-pq` | off | turns on `xkeys` and `pq`: X-Wing curve keys and the xkv2 sealed format |
 | `fips` | off | the same through AWS-LC's FIPS code line, aws-lc-fips-sys (not a validated module; needs CMake, Perl and Go, on Windows also Ninja and libclang, and on Windows x86_64 also NASM); nothing on wasm32 |
 
-The minimum supported Rust version is 1.85 for the default build and `xkeys`, and 1.94 with `pq`
-and with `xkeys-pq`. `pq` needs 1.94 because libcrux-ml-dsa 0.0.12 pins libcrux-platform 0.0.4,
-which calls `core::arch::x86_64::__cpuid` outside an `unsafe` block; compilers before 1.94 refuse
-that on x86_64 (1.93 does, 1.94 accepts it), while other targets, such as aarch64, never build the
-call, which is why a build there can pass on 1.85. `xkeys-pq` turns on
-`pq`, so it needs 1.94 too; it would need only 1.87 without that: x-wing reaches ctutils through
-ml-kem and digest, and every ctutils release past RUSTSEC-2026-0385 (non-constant-time masks)
-needs 1.87, as does ml-kem 0.3.4 and later, which harden their reductions with them. With
-`xkeys-pq` the crate asks for ctutils 0.4.4 and ml-kem 0.3.4 at least, so every dependent's
-resolution gets them: a dependent on a Rust older than 1.87 gets Cargo's rust-version error rather
-than the affected ctutils 0.4.2. (A library's lock file reaches no dependent; this crate's own lock
-pins ctutils 0.4.9 and ml-kem 0.3.6 for its CI.)
+The minimum supported Rust version is 1.94, in every build. `pq`, which is on by default, needs
+it: libcrux-ml-dsa 0.0.12 pins libcrux-platform 0.0.4, which calls `core::arch::x86_64::__cpuid`
+outside an `unsafe` block, and compilers before 1.94 refuse that on x86_64 (1.93 does, 1.94
+accepts it; other targets, such as aarch64, never build the call). The Ed25519-only build
+(`default-features = false`) and `xkeys` need no more than 1.85 themselves, but the crate's
+`rust-version` is 1.94 and CI does not build it on an older compiler. `xkeys-pq` would need only
+1.87 by itself: x-wing reaches ctutils through ml-kem and digest, and every ctutils release past
+RUSTSEC-2026-0385 (non-constant-time masks) needs 1.87, as does ml-kem 0.3.4 and later, which
+harden their reductions with them. With `xkeys-pq` the crate asks for ctutils 0.4.4 and ml-kem
+0.3.4 at least, so a dependent's resolution moves past the affected ctutils 0.4.2. (A library's
+lock file reaches no dependent; this crate's own lock pins ctutils 0.4.9 and ml-kem 0.3.6 for its
+CI.)
 
 ## Dependencies
 
@@ -670,9 +682,9 @@ pins ctutils 0.4.9 and ml-kem 0.3.6 for its CI.)
 ## Testing
 
 ```sh
-cargo test
+cargo test                              # the default build, with pq
+cargo test --no-default-features        # the Ed25519-only build
 cargo test --features xkeys
-cargo test --features pq
 cargo test --features xkeys-pq
 cargo test --features xkeys,aws-lc   # also fips, which needs CMake, Perl and Go
 cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summary
@@ -719,12 +731,13 @@ cargo +nightly fuzz run decode_public_key   # also decode_seed, creds, open, rou
 ```
 
 CI runs the tests with each signing backend: ed25519-dalek, `aws-lc` and `fips`, each with and
-without `xkeys` (`fips` on Linux and macOS only). It also checks the crate without
-dev-dependencies, and runs cargo-deny on the default features (`deny.toml`, no advisory
+without `xkeys` (`fips` on Linux and macOS only), and the Ed25519-only build with
+`--no-default-features`. It also checks the crate without
+dev-dependencies, and runs cargo-deny on the default features, which include `pq` (`deny.toml`, no advisory
 exception), on `xkeys` (`deny-xkeys.toml`, the one exception above), on `aws-lc` and `fips`
-(`deny-aws-lc.toml`, no exception, with AWS-LC's licences), and on `pq` and `xkeys-pq`
-(`deny-pq.toml`, the `xkeys` exception). It tests the default build and `xkeys` on 1.85 and stable,
-and `pq` and `xkeys-pq` on 1.94 and stable, `xkeys-pq` also with `aws-lc`.
+(`deny-aws-lc.toml`, no exception, with AWS-LC's licences), and on `xkeys-pq`
+(`deny-pq.toml`, the `xkeys` exception). It tests on 1.94, the minimum supported version, and
+stable, `xkeys-pq` also with `aws-lc`.
 
 ## The verified core
 

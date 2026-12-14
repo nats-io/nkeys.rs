@@ -55,10 +55,11 @@ All notable changes to nats-nkeys are recorded here.
   crate in the build. New `ErrorKind` variants: `InvalidContext`, `ContextNotSupported`,
   `KeyIdMismatch`; `InvalidAlgorithm` also covers a role and algorithm that do not go together in
   `new_with_algorithm` and `from_raw_seed`. `KeyPair::new` and the `new_user` family still make
-  Ed25519 keys. `pq` needs Rust 1.94 (the rest of the crate stays at 1.85): libcrux-platform,
-  which libcrux-ml-dsa pins, does not build on x86_64 with an older compiler.
+  Ed25519 keys. `pq` is a default feature, as Go nkeys always supports ML-DSA keys, so the default
+  build carries ML-DSA; `default-features = false` gives the Ed25519-only build. The crate needs
+  Rust 1.94 (`rust-version`): libcrux-platform, which libcrux-ml-dsa pins, does not build on
+  x86_64 with an older compiler.
 - The `xkeys-pq` feature, which turns on `xkeys` and `pq`: X-Wing curve keys in `XKey`
   (`SXPQW…`, `XPQW…`) and Go nkeys v0.5's xkv2 sealed format, with `XKey::new_with_algorithm`,
   `XKey::from_raw_seed`, `XKey::algorithm`, `XKey::id` and `XKey::seal_with_randomness`.
-  `XKey::new` still makes X25519 keys. It needs Rust 1.94 (the rest of the crate stays at 1.85),
-  and asks for ctutils 0.4.4 and ml-kem 0.3.4 at least.
+  `XKey::new` still makes X25519 keys. It asks for ctutils 0.4.4 and ml-kem 0.3.4 at least.

@@ -105,7 +105,8 @@
 //!
 //! ## Post-quantum keys
 //!
-//! With the `pq` feature, a [`KeyPair`] also holds ML-DSA-44, ML-DSA-65 or ML-DSA-87 keys
+//! With the `pq` feature, which is on by default, as Go nkeys always supports these keys, a
+//! [`KeyPair`] also holds ML-DSA-44, ML-DSA-65 or ML-DSA-87 keys
 //! (FIPS 204), in the formats of Go nkeys v0.5.1 ([nats-io/nkeys#101]): a seed is 61
 //! characters, `S`, the role letter, `PQ` and the parameter (`2`, `3` or `5`), such as
 //! `SUPQ2…`; a full public key is `UPQ2…`, 2,108 to 4,156 characters; and an ID, the hash of the
@@ -117,7 +118,8 @@
 //! `match_public_key_to_id` and `check_id` work with IDs. `mldsa::KeyPair` is the concrete
 //! ML-DSA type. With `xkeys-pq`, `XKey` also holds X-Wing curve keys and seals in the xkv2 format.
 //!
-//! In every build, with or without these features, the crate recognises post-quantum key
+//! `default-features = false` gives the Ed25519-only build, without libcrux-ml-dsa. In every
+//! build, with or without these features, the crate recognises post-quantum key
 //! strings: [`is_post_quantum_key`] tells them apart, [`parse_key_file`] finds them, and
 //! [`parse_decorated_jwt`] never hands one out as a JWT. [`algorithm`] and [`prefix`] read the
 //! [`Algorithm`] and prefix byte of any key string from its header, as Go's `Algorithm` and
@@ -149,9 +151,10 @@
 //!
 //! ### What `pq` widens
 //!
-//! Cargo turns a feature on for every crate in a build that uses this one, so if any dependency
-//! turns on `pq` (a NATS client with post-quantum support will), these accept post-quantum
-//! strings for all code in the build, as their Go counterparts in Go nkeys v0.5 do:
+//! With `pq` on, the default, these accept post-quantum strings, as their Go counterparts in Go
+//! nkeys v0.5 do. Cargo turns a feature on for every crate in a build that uses this one, so
+//! `default-features = false` gives the Ed25519-only build only if no crate in the tree leaves
+//! the default features on; one that does widens these for all code in the build:
 //! `KeyPair::from_seed` and `KeyPair::from_public_key`; `check_public_key`,
 //! `is_valid_public_key` and the `is_valid_public_*_key` functions (`is_valid_public_curve_key`
 //! then accepts X-Wing curve keys, even without `xkeys-pq`); `parse_decorated_nkey` and

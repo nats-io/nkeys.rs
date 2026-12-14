@@ -538,10 +538,10 @@ fn header(
     alg: Algorithm,
     payload: &[u8],
 ) -> core::result::Result<Header<'_>, PqError> {
-    if let Some(role) = &role {
-        if !alg.allows_role(role) {
-            return Err(PqError::RoleAlg);
-        }
+    if let Some(role) = &role
+        && !alg.allows_role(role)
+    {
+        return Err(PqError::RoleAlg);
     }
     Ok(Header {
         kind,
@@ -601,10 +601,10 @@ fn check(
     alg: Algorithm,
     payload: &[u8],
 ) -> core::result::Result<(), PqError> {
-    if let Some(role) = role {
-        if !alg.allows_role(role) {
-            return Err(PqError::RoleAlg);
-        }
+    if let Some(role) = role
+        && !alg.allows_role(role)
+    {
+        return Err(PqError::RoleAlg);
     }
     match expected_len(kind, alg) {
         Some(n) if n == payload.len() => Ok(()),
