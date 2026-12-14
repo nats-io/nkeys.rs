@@ -185,9 +185,17 @@
 //! features change nothing.
 
 #![forbid(unsafe_code)]
+#![deny(unreachable_pub)]
+#![deny(rustdoc::broken_intra_doc_links)]
+#![deny(rustdoc::private_intra_doc_links)]
+#![deny(rustdoc::invalid_codeblock_attributes)]
+#![deny(rustdoc::invalid_rust_codeblocks)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod backend;
+// src/codec.rs is also compiled on its own, as a public module, for the Aeneas check (fv/, and
+// scripts/check-aeneas.sh reads its `pub fn`s), so its items stay `pub`.
+#[allow(unreachable_pub)]
 mod codec;
 mod creds;
 pub mod ed25519;
@@ -199,6 +207,8 @@ pub mod mldsa;
 mod pq;
 // Compiled in every build: the default build needs only its seed decoding, so that a
 // credentials file never hands out a post-quantum seed as its JWT (`creds.rs`).
+// `KeyKind` and `DecodedKey` are public only with `pq`; without it they are used inside the crate.
+#[cfg_attr(not(feature = "pq"), allow(unreachable_pub))]
 mod pqcodec;
 mod secret;
 #[cfg(test)]
