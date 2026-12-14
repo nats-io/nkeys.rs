@@ -6,7 +6,6 @@ rust-version = "1.88"
 license = "Apache-2.0"
 description = "NATS nkeys: Ed25519 and ML-DSA identities and curve keys, in the nkeys string encoding"
 repository = "https://github.com/nats-io/nkeys.rs"
-homepage = "https://github.com/nats-io/nkeys.rs"
 documentation = "https://docs.rs/nats-nkeys"
 readme = "README.md"
 keywords = ["nats", "nkeys", "ed25519", "authentication", "post-quantum"]
