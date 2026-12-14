@@ -1,5 +1,10 @@
 # nats-nkeys
 
+[![License Apache 2](https://img.shields.io/badge/License-Apache2-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
+[![Crates.io](https://img.shields.io/crates/v/nats-nkeys.svg)](https://crates.io/crates/nats-nkeys)
+[![Documentation](https://docs.rs/nats-nkeys/badge.svg)](https://docs.rs/nats-nkeys/)
+[![Build Status](https://github.com/nats-io/nkeys.rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nats-io/nkeys.rs/actions)
+
 NATS nkeys for Rust: the Ed25519 identities NATS uses for authentication, and the nkeys string
 encoding of their seeds and public keys. It is ported from the reference implementation,
 [Go nkeys](https://github.com/nats-io/nkeys), and keeps the API of the
@@ -754,6 +759,10 @@ CHARON=/path/to/charon AENEAS=/path/to/aeneas scripts/check-aeneas.sh
 
 Use the `charon` that ships with the Aeneas release, and the Rust nightly its `rust-toolchain`
 file names.
+
+## Feedback
+
+We encourage all folks in the NATS and Rust ecosystems to help us improve this library. Please open issues, submit PRs, etc. We're available in the `rust` channel on [the NATS slack](https://slack.nats.io) as well!
 
 ## License
 
