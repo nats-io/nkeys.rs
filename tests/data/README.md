@@ -210,7 +210,7 @@ MLKEM768-X25519), KDF 0x0001 (HKDF-SHA256), AEAD 0x0003. The entry is copied unc
 JSON object; the source file's sha256 is
 `963d5c3130d42d150ab0c70379c37b025effe0fa16efc9a15a9b5600a4981c95`, and the vendored file's
 `8d58386a84810039f784bfe39d3038c64398366376dd0425faf90299bedec30a`. Licence: BSD-3-Clause, Copyright
-The Go Authors.
+The Go Authors; the text is `LICENSE-go` in this directory, from the `go1.27.0` tag of Go's repository.
 
 The unit test `xkv2::tests::x_wing_hpke_matches_go_s_draft_vector` (under `xkeys-pq`) checks
 x-wing's public key, decapsulation and encapsulation against it, and the crate's own HPKE key

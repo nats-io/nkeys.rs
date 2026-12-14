@@ -22,6 +22,7 @@ include = [
     "/tests/data/go-vectors.json",
     "/tests/data/go-pq-vectors.json",
     "/tests/data/hpke-xwing-vector.json",
+    "/tests/data/LICENSE-go",
     "/tests/data/ed25519/wycheproof-ed25519_test.json",
     "/Cargo.toml",
     "/LICENSE",
