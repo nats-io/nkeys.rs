@@ -494,7 +494,7 @@ refuses neither, as Go.
   since a seed's public key is always canonically encoded, so nobody holds one: every build
   refuses every signature that can be made.
 
-**FIPS, as of 2026-12-04: the `fips` feature is not a validated module.** NIST's FIPS 140-3
+**FIPS, as of 2026-12-14: the `fips` feature is not a validated module.** NIST's FIPS 140-3
 certificates #5596 and #5595 are for the AWS-LC 4 Cryptographic Module (static and dynamic),
 validated on 2026-11-19. What they cover is narrower than any build of this crate:
 
