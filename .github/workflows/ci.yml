@@ -158,7 +158,7 @@ jobs:
     # cargo-deny without dev-dependencies, four times: the default features (which include pq,
     # and cover the Ed25519-only build, a subset) with no ignored RUSTSEC id, xkeys with the one
     # documented exception (deny-xkeys.toml), the aws-lc and fips backends with no exception and
-    # AWS-LC's licences (deny-aws-lc.toml), and xkeys-pq with xkeys' exception (deny-pq.toml).
+    # AWS-LC's licenses (deny-aws-lc.toml), and xkeys-pq with xkeys' exception (deny-pq.toml).
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

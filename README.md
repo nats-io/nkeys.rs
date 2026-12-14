@@ -61,7 +61,7 @@ or public key rather than reading it as a signing key.
 **Post-quantum strings in every build.** Go nkeys v0.5.1 generates post-quantum keys on request
 (`CreatePairWithAlg`; its defaults stay Ed25519 and X25519) and reads them wherever it reads a key
 (`SUPQ2…` seeds, `UPQ2…` public keys, `XPQW…` curve keys). Every build of this crate, with or
-without `pq` (that is, with `default-features = false`), recognises them: `is_post_quantum_key` tells them apart, `parse_key_file` finds them,
+without `pq` (that is, with `default-features = false`), recognizes them: `is_post_quantum_key` tells them apart, `parse_key_file` finds them,
 and `parse_decorated_jwt` never hands one out as a JWT. `algorithm` and `prefix` give the
 `Algorithm` and prefix byte of any key string, as Go's `Algorithm` and `Prefix` do: from the header
 alone, so a key of any kind but a seed may have a payload of any length, and nothing is trimmed. A
@@ -571,10 +571,10 @@ and kernel statements above may not hold.
   or `DYLD_LIBRARY_PATH` set to the library's directory. On Linux the FIPS build is linked
   statically.
 
-**Licences.** aws-lc-rs is `ISC AND (Apache-2.0 OR ISC)`. aws-lc-sys 0.47.0 is `ISC AND
+**Licenses.** aws-lc-rs is `ISC AND (Apache-2.0 OR ISC)`. aws-lc-sys 0.47.0 is `ISC AND
 (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND
 (Apache-2.0 OR ISC OR MIT-0)`. aws-lc-fips-sys 0.14.4 is `ISC AND (Apache-2.0 OR ISC) AND OpenSSL`,
-and the OpenSSL licence's terms include an advertising clause. `deny-aws-lc.toml` checks that
+and the OpenSSL license's terms include an advertising clause. `deny-aws-lc.toml` checks that
 graph, allowing ISC and OpenSSL only for the crates that carry them.
 
 ## Secrets
@@ -739,7 +739,7 @@ cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summa
   schedule, export and base nonce on RFC 9180's vector A.1.1 (with an AES-128-GCM seal at sequence
   0) and on an X-Wing vector from Go's `crypto/hpke` test data, which also checks x-wing.
 - **Post-quantum strings in every build** (`tests/post_quantum_strings.rs`, which runs with and
-  without the features): recognised by `is_post_quantum_key`, found in key files, and refused with
+  without the features): recognized by `is_post_quantum_key`, found in key files, and refused with
   `PostQuantumNotEnabled` (or `IncorrectKeyType` for the wrong kind of key) where the build lacks
   the feature, from strings built by an encoder of the test's own and checked against a Go vector
   seed.
@@ -756,7 +756,7 @@ without `xkeys` (`fips` on Linux and macOS only), and the Ed25519-only build wit
 `--no-default-features`. It also checks the crate without
 dev-dependencies, and runs cargo-deny on the default features, which include `pq` (`deny.toml`, no advisory
 exception), on `xkeys` (`deny-xkeys.toml`, the one exception above), on `aws-lc` and `fips`
-(`deny-aws-lc.toml`, no exception, with AWS-LC's licences), and on `xkeys-pq`
+(`deny-aws-lc.toml`, no exception, with AWS-LC's licenses), and on `xkeys-pq`
 (`deny-pq.toml`, the `xkeys` exception). It tests on 1.88, the minimum supported version, and
 stable, `xkeys-pq` also with `aws-lc`.
 

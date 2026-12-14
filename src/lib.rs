@@ -119,7 +119,7 @@
 //! ML-DSA type. With `xkeys-pq`, `XKey` also holds X-Wing curve keys and seals in the xkv2 format.
 //!
 //! `default-features = false` gives the Ed25519-only build, without libcrux-ml-dsa. In every
-//! build, with or without these features, the crate recognises post-quantum key
+//! build, with or without these features, the crate recognizes post-quantum key
 //! strings: [`is_post_quantum_key`] tells them apart, [`parse_key_file`] finds them, and
 //! [`parse_decorated_jwt`] never hands one out as a JWT. [`algorithm`] and [`prefix`] read the
 //! [`Algorithm`] and prefix byte of any key string from its header, as Go's `Algorithm` and
@@ -626,7 +626,7 @@ pub(crate) fn decode_seed_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Post-quantum key strings, recognised in every build
+// Post-quantum key strings, recognized in every build
 
 /// Whether `source` is a post-quantum nkey string in the format of Go nkeys v0.5: an ML-DSA or
 /// X-Wing seed, full public key, ID or private key (`SUPQ2…`, `UPQ2…`, `XPQW…`, `PPQ2…` and the

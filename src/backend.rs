@@ -193,7 +193,7 @@ mod tests {
     }
 
     /// The cases where this backend's own verdict may differ from Go's `ed25519.Verify`. Each
-    /// has a key the crate refuses when parsed, so the crate's verdict still equals Go nkeys'.
+    /// has a key the crate refuses when parsed, so the crate's verdict still equals that of Go nkeys.
     fn allowed_differences() -> Vec<Vec<Id>> {
         // speccheck 11 is the order-2 point (0, -1) encoded as −0.
         let refused = vec![

@@ -11,7 +11,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Post-quantum key strings, in the format of Go nkeys v0.5, in every build: recognised by
+//! Post-quantum key strings, in the format of Go nkeys v0.5, in every build: recognized by
 //! `is_post_quantum_key`, found by the key-file parser, and refused by the constructors that
 //! cannot take them with an error that names the reason (the missing feature, or the wrong kind
 //! of key), not as malformed input. With the features that take them, they load.
@@ -126,7 +126,7 @@ fn the_encoder_writes_go_s_strings() {
 }
 
 #[test]
-fn every_post_quantum_string_is_recognised_and_nothing_else() {
+fn every_post_quantum_string_is_recognized_and_nothing_else() {
     let s = strings();
     for pq in [
         &s.mldsa_seed,

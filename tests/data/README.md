@@ -189,7 +189,7 @@ else in the file changed but its `version`.
 | Source | `testvectors/nkeys_pq_vectors.json` of Go nkeys v0.5.1 (nats-io/nkeys tag `v0.5.1`, commit `82be056ac753aff05510892fbd149a1da263d0d6`) |
 | `version` | 0.5.1 |
 | sha256 | `4c6b2619d9b4981776a23177732707e8b99470af8aa188604b977be5c54bfa32` |
-| Licence | Apache License, Version 2.0, Copyright The NATS Authors |
+| License | Apache License, Version 2.0, Copyright The NATS Authors |
 
 It holds ten key vectors (Ed25519, ML-DSA-44 of every signing role, ML-DSA-65, ML-DSA-87,
 X25519 and X-Wing with ML-DSA-44), each with its raw seed, seed, raw public key, public key, ID
@@ -209,7 +209,7 @@ standard library (the vectors of draft-ietf-hpke-pq): base mode, KEM 0x647A (X-W
 MLKEM768-X25519), KDF 0x0001 (HKDF-SHA256), AEAD 0x0003. The entry is copied unchanged, as one
 JSON object; the source file's sha256 is
 `963d5c3130d42d150ab0c70379c37b025effe0fa16efc9a15a9b5600a4981c95`, and the vendored file's
-`8d58386a84810039f784bfe39d3038c64398366376dd0425faf90299bedec30a`. Licence: BSD-3-Clause, Copyright
+`8d58386a84810039f784bfe39d3038c64398366376dd0425faf90299bedec30a`. License: BSD-3-Clause, Copyright
 The Go Authors; the text is `LICENSE-go` in this directory, from the `go1.27.0` tag of Go's repository.
 
 The unit test `xkv2::tests::x_wing_hpke_matches_go_s_draft_vector` (under `xkeys-pq`) checks
@@ -220,7 +220,7 @@ suite differs only in the AEAD identifier (0x0002).
 ## Ed25519 edge vectors
 
 Two published sets of Ed25519 edge cases, copied unchanged. Both are under the Apache License,
-Version 2.0, the licence of this repository.
+Version 2.0, the license of this repository.
 
 | File | Source | Commit | sha256 |
 |---|---|---|---|

@@ -3,7 +3,7 @@
 #
 #   cargo deny --config deny-aws-lc.toml check
 #
-# No advisory exception. The licence list is deny.toml's; the licences only AWS-LC brings in are
+# No advisory exception. The license list is deny.toml's; the licenses only AWS-LC brings in are
 # allowed for the crates that carry them: ISC for aws-lc-rs, aws-lc-sys, aws-lc-fips-sys and
 # libloading (which aws-lc-fips-sys builds with), and OpenSSL for aws-lc-fips-sys. xkeys adds
 # nothing to this graph that deny-xkeys.toml does not check.
