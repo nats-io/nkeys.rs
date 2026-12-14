@@ -328,7 +328,7 @@ mod cli {
             if alphabet == Alphabet::Std {
                 // As Go's StdEncoding: whole groups of four, at most two `=`, only at the end,
                 // and only as many as the last group needs.
-                if symbols.len() % 4 != 0 {
+                if !symbols.len().is_multiple_of(4) {
                     return Err("illegal base64 data: length".into());
                 }
                 let pad = symbols.iter().rev().take_while(|&&c| c == b'=').count();

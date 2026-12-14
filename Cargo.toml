@@ -2,7 +2,7 @@
 name = "nats-nkeys"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.94"
 license = "Apache-2.0"
 description = "NATS nkeys: Ed25519 identities and curve keys with the xkv1 sealed format, in the nkeys string encoding"
 repository = "https://github.com/nats-io/nkeys.rs"
@@ -71,8 +71,8 @@ sha2 = { version = "0.11.0", default-features = false, optional = true }
 # caller-supplied randomness, which `seal` feeds from getrandom and `seal_with_randomness` from
 # the caller; `zeroize` wipes the decapsulation key. Default features off: no rand_core RNG.
 # It brings ml-kem and, through it and digest, ctutils: every ctutils release past
-# RUSTSEC-2026-0385, and ml-kem 0.3.4 and later, need Rust 1.87; `pq`, and so `xkeys-pq`, need Rust 1.94, for libcrux-platform on x86_64
-# (the floors below hold dependents to the ctutils and ml-kem ones).
+# RUSTSEC-2026-0385, and ml-kem 0.3.4 and later, need Rust 1.87 (the crate as a whole needs 1.94,
+# for libcrux-platform on x86_64; see `rust-version`).
 x-wing = { version = "0.1.1", default-features = false, features = ["hazmat", "zeroize"], optional = true }
 # The HPKE key schedule of xkv2 (RFC 9180, HKDF-SHA256) and the X-Wing seed expansion, under
 # `xkeys-pq`.
@@ -80,9 +80,8 @@ hkdf = { version = "0.13.0", default-features = false, optional = true }
 # Floors, under `xkeys-pq`, for two crates x-wing brings in; neither is used directly. ctutils
 # 0.4.4 is the first release past RUSTSEC-2026-0385 (non-constant-time masks), and ml-kem 0.3.4
 # the first to harden its reductions with it. A library's lock file reaches no dependent, so
-# without these floors a dependent on Rust 1.85 or 1.86 would resolve the affected ctutils 0.4.2
-# and ml-kem 0.3.3; with them it gets Cargo's rust-version error, since both need Rust 1.87
-# (xkeys-pq as a whole needs 1.94, but Cargo's check sees only each package's rust-version).
+# without these floors a dependent whose own lock file pins them could keep the affected ctutils
+# 0.4.2 and ml-kem 0.3.3; with them its resolution moves past both.
 ctutils = { version = "0.4.4", default-features = false, optional = true }
 ml-kem = { version = "0.3.4", default-features = false, optional = true }
 # The HPKE AEAD of xkv2, AES-256-GCM, under `xkeys-pq`. Default features off: they pull getrandom
@@ -112,6 +111,9 @@ aws-lc-rs = { version = "1.19.0", default-features = false, optional = true }
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["prebuilt-nasm"], optional = true }
 
 [features]
+# Post-quantum signing keys are on by default, as Go nkeys always supports them. Build with
+# `default-features = false` for the Ed25519-only crate.
+default = ["pq"]
 # Curve (X25519) keys and the xkv1 sealed format: `XKey`.
 xkeys = ["dep:crypto_box", "dep:curve25519-dalek-4", "dep:subtle"]
 # Sign and verify Ed25519 with aws-lc-rs on its default build, AWS-LC, rather than ed25519-dalek.
@@ -121,7 +123,7 @@ aws-lc = ["dep:aws-lc-rs", "aws-lc-rs/aws-lc-sys"]
 # to build, on Windows also Ninja and libclang, and on Windows x86_64 also NASM. With both
 # features on, aws-lc-rs uses the FIPS build.
 fips = ["dep:aws-lc-rs", "aws-lc-rs/fips"]
-# Post-quantum signing keys, byte-compatible with Go nkeys: ML-DSA-44, ML-DSA-65 and ML-DSA-87
+# Post-quantum signing keys (on by default), byte-compatible with Go nkeys: ML-DSA-44, ML-DSA-65 and ML-DSA-87
 # key pairs of every signing role, their seed, public-key and ID strings, and signing with a
 # FIPS 204 context.
 pq = ["dep:libcrux-ml-dsa", "dep:sha2"]

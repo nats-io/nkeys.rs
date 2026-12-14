@@ -18,6 +18,13 @@ yanked = "deny"
 
 [licenses]
 allow = ["Apache-2.0", "MIT", "BSD-3-Clause", "Unicode-3.0"]
+# libloading comes in only through crabgrind, a dependency of libcrux-secrets under
+# cfg(valgrind_ct_test), libcrux's own constant-time test build; it is never built here. The
+# default features include pq, which brings libcrux. deny-pq.toml and deny-aws-lc.toml allow the
+# same licence for the same crate.
+exceptions = [
+    { crate = "libloading", allow = ["ISC"] },
+]
 confidence-threshold = 0.9
 
 [bans]
