@@ -347,7 +347,9 @@ fn no_key_found() -> Error {
 /// [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload).
 ///
 /// ```
-/// let seed = nats_nkeys::parse_key_file("SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI\r\n")?;
+/// let seed = nats_nkeys::parse_key_file(
+///     "SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI\r\n",
+/// )?;
 /// let user = nats_nkeys::KeyPair::from_seed(seed)?;
 /// # Ok::<(), nats_nkeys::error::Error>(())
 /// ```

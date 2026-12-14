@@ -642,7 +642,9 @@ pub(crate) fn decode_seed_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
 /// ```
 /// let go_v05_user_seed = "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2";
 /// assert!(nats_nkeys::is_post_quantum_key(go_v05_user_seed));
-/// assert!(!nats_nkeys::is_post_quantum_key("SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI"));
+/// assert!(!nats_nkeys::is_post_quantum_key(
+///     "SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI"
+/// ));
 /// ```
 pub fn is_post_quantum_key(source: &str) -> bool {
     let source = trim_key(source);
@@ -667,7 +669,10 @@ pub fn is_post_quantum_key(source: &str) -> bool {
 /// use nats_nkeys::Algorithm;
 ///
 /// let go_v05_user_seed = "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2";
-/// assert_eq!(nats_nkeys::algorithm(go_v05_user_seed), Some(Algorithm::MlDsa44));
+/// assert_eq!(
+///     nats_nkeys::algorithm(go_v05_user_seed),
+///     Some(Algorithm::MlDsa44)
+/// );
 /// assert!(nats_nkeys::algorithm(go_v05_user_seed).is_some_and(|a| a.is_post_quantum()));
 /// assert_eq!(nats_nkeys::algorithm(&format!(" {go_v05_user_seed}")), None);
 /// ```
