@@ -428,8 +428,10 @@ ciphertext: 3,560 bytes more than the plaintext. The crate opens Go's xkv2 test 
   deterministic variant, for known-answer tests and wasm32-unknown-unknown; reusing its
   randomness for two messages to the same recipient reveals both. Go's `SealWithRand` refuses
   caller randomness for xkv2.
-- The HPKE key schedule is written here from RFC 9180 over hkdf and aes-gcm. (The `hpke` crate needs
-  Rust 1.87, which the crate's 1.88 covers, so moving to it is an option.) A unit test runs the
+- The HPKE key schedule is written here from RFC 9180 over hkdf and aes-gcm, not taken from an
+  HPKE crate: xkv2 needs one suite in base mode, its primitives come from RustCrypto crates, and
+  what remains is a short key schedule that known-answer tests pin, so a crate would add a
+  dependency and another party to trust for little code. A unit test runs the
   crate's own key schedule, export and base nonce on RFC 9180's test vector A.1.1 (whose suite
   differs from xkv2's only in the suite identifier and the AES key length, both parameters of that
   code), with an AES-128-GCM seal at sequence 0 built in the test; the crate's AES-256-GCM call is

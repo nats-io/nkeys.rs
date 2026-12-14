@@ -346,6 +346,16 @@ fn signed_message(auth: &[u8; 32], pt: &[u8]) -> Zeroizing<[u8; 64]> {
 // (HKDF-SHA256), AEAD 0x0002 (AES-256-GCM). The suite identifier and the AEAD key length are
 // parameters so that the tests can run this same code on RFC 9180's test vectors, whose suites
 // differ only in them.
+//
+// Why this is written here and not taken from an HPKE crate: xkv2 needs one suite, base mode and
+// a single shot, and its primitives already come from RustCrypto crates (x-wing for the KEM,
+// hkdf, aes-gcm). What remains is the key schedule below, about 80 lines of fixed derivations
+// with no randomness and no branching of their own, so known-answer tests check it byte for
+// byte: RFC 9180's vector A.1.1 (`key_schedule_matches_rfc9180_a_1_1`), Go's X-Wing HPKE vector
+// (`x_wing_hpke_matches_go_s_draft_vector`) and Go nkeys' xkv2 messages
+// (`go_two_party_decryptions` in tests/xkv2.rs). An HPKE crate (`hpke`, or `hpke-rs` and its
+// backends) would add dependencies and another party to trust in place of those lines. The
+// minimum Rust version is not the reason. Reconsider if xkv2 ever needs another mode or suite.
 
 /// `suite_id` = "HPKE" || kem_id || kdf_id || aead_id.
 type SuiteId = [u8; 10];
