@@ -154,6 +154,54 @@ jobs:
       - run: cargo +nightly check -Z avoid-dev-deps --locked --features xkeys,aws-lc
       - run: cargo +nightly check -Z avoid-dev-deps --locked --features xkeys-pq
 
+  spellcheck:
+    # cargo-spellcheck over the doc comments and the README, with the crate's dictionary in
+    # .config/nkeys.dic. Fails on any word the dictionary does not know.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get install -y libclang-dev
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable install cargo-spellcheck --locked --version 0.15.5
+      - run: cargo +stable spellcheck --code 1
+
+  feature-powerset:
+    # Every combination of the crate's features builds (cargo check), without the
+    # dev-dependencies, which turn on features of their own in shared dependencies. All of them
+    # are additive, so none is excluded. The fips combinations need CMake, Perl and Go.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: govectors/go.mod
+          cache: false
+      - run: rustup toolchain install stable nightly --profile minimal
+      - run: cargo +stable install cargo-hack --locked --version 0.6.39
+      - run: cargo +nightly hack check -Z avoid-dev-deps --feature-powerset --locked
+
+  minimal-versions:
+    # The lowest versions Cargo.toml allows for the direct dependencies still build with every
+    # feature. -Zdirect-minimal-versions, not -Zminimal-versions: crypto_box 0.9.1 does not build
+    # against the oldest versions of its own dependencies, which no floor here can change.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: govectors/go.mod
+          cache: false
+      - run: rustup toolchain install stable nightly --profile minimal
+      - name: Lock the minimal versions
+        run: cargo +nightly update -Zdirect-minimal-versions
+      - run: cargo +stable check --locked --all-features --all-targets
+
   deny:
     # cargo-deny without dev-dependencies, four times: the default features (which include pq,
     # and cover the Ed25519-only build, a subset) with no ignored RUSTSEC id, xkeys with the one
