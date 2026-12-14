@@ -61,4 +61,4 @@ All notable changes to nats-nkeys are recorded here.
 - The `xkeys-pq` feature, which turns on `xkeys` and `pq`: X-Wing curve keys in `XKey`
   (`SXPQW…`, `XPQW…`) and Go nkeys v0.5's xkv2 sealed format, with `XKey::new_with_algorithm`,
   `XKey::from_raw_seed`, `XKey::algorithm`, `XKey::id` and `XKey::seal_with_randomness`.
-  `XKey::new` still makes X25519 keys. It asks for ctutils 0.4.4 and ml-kem 0.3.4 at least.
+  `XKey::new` still makes X25519 keys. It asks for ctutils 0.4.7 and ml-kem 0.3.4 at least.

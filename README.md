@@ -677,7 +677,7 @@ let-chains, which are stable from 1.88. The Ed25519-only build (`default-feature
 libcrux, but the crate's `rust-version` is 1.88 for it too. `xkeys-pq` would need only
 1.87 by itself: x-wing reaches ctutils through ml-kem and digest, and every ctutils release past
 RUSTSEC-2026-0385 (non-constant-time masks) needs 1.87, as does ml-kem 0.3.4 and later, which
-harden their reductions with them. With `xkeys-pq` the crate asks for ctutils 0.4.4 and ml-kem
+harden their reductions with them. With `xkeys-pq` the crate asks for ctutils 0.4.7 and ml-kem
 0.3.4 at least, so a dependent's resolution moves past the affected ctutils 0.4.2. (A library's
 lock file reaches no dependent; this crate's own lock pins ctutils 0.4.9 and ml-kem 0.3.6 for its
 CI.)
@@ -698,7 +698,7 @@ CI.)
 | sha2 0.11, with `pq` | SHA-256, SHA-384 and SHA-512 of the post-quantum IDs; already in the tree through ed25519-dalek. With `xkeys-pq`, its `zeroize` feature, which makes SHA-256's state, and so the HMAC state of every HKDF, wipe on drop |
 | x-wing 0.1.1, with `xkeys-pq` | X-Wing (MLKEM768-X25519), the KEM of xkv2, with `hazmat` (encapsulation from given randomness) and `zeroize` |
 | hkdf 0.13 and aes-gcm 0.11, with `xkeys-pq` | the HPKE key schedule (RFC 9180) and AEAD of xkv2 |
-| ctutils ≥ 0.4.4 and ml-kem ≥ 0.3.4, with `xkeys-pq` | not used directly: floors that keep every dependent's resolution past RUSTSEC-2026-0385 and on ml-kem's hardened releases (both need Rust 1.87) |
+| ctutils ≥ 0.4.7 and ml-kem ≥ 0.3.4, with `xkeys-pq` | not used directly: floors that keep every dependent's resolution past RUSTSEC-2026-0385 and on ml-kem's hardened releases (both need Rust 1.87) |
 
 ## Testing
 
