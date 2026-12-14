@@ -4,10 +4,11 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0"
-description = "NATS nkeys: Ed25519 identities and curve keys with the xkv1 sealed format, in the nkeys string encoding"
+description = "NATS nkeys: Ed25519 and ML-DSA identities and curve keys, in the nkeys string encoding"
 repository = "https://github.com/nats-io/nkeys.rs"
+documentation = "https://docs.rs/nats-nkeys"
 readme = "README.md"
-keywords = ["nats", "nkeys", "ed25519", "authentication"]
+keywords = ["nats", "nkeys", "ed25519", "authentication", "post-quantum"]
 categories = ["cryptography", "authentication"]
 # The tests and the data they read. govectors/, fuzz/ and the ed25519-speccheck file, which only
 # govectors reads, stay out of the package.
@@ -22,6 +23,7 @@ include = [
     "/tests/data/go-vectors.json",
     "/tests/data/go-pq-vectors.json",
     "/tests/data/hpke-xwing-vector.json",
+    "/tests/data/LICENSE-go",
     "/tests/data/ed25519/wycheproof-ed25519_test.json",
     "/Cargo.toml",
     "/LICENSE",
@@ -79,10 +81,11 @@ x-wing = { version = "0.1.1", default-features = false, features = ["hazmat", "z
 hkdf = { version = "0.13.0", default-features = false, optional = true }
 # Floors, under `xkeys-pq`, for two crates x-wing brings in; neither is used directly. ctutils
 # 0.4.4 is the first release past RUSTSEC-2026-0385 (non-constant-time masks), and ml-kem 0.3.4
-# the first to harden its reductions with it. A library's lock file reaches no dependent, so
+# the first to harden its reductions with it; ml-kem 0.3.4 needs module-lattice 0.2.4, which needs
+# ctutils 0.4.7, so that is the floor that resolves with ml-kem 0.3.4 at its own. A library's lock file reaches no dependent, so
 # without these floors a dependent whose own lock file pins them could keep the affected ctutils
 # 0.4.2 and ml-kem 0.3.3; with them its resolution moves past both.
-ctutils = { version = "0.4.4", default-features = false, optional = true }
+ctutils = { version = "0.4.7", default-features = false, optional = true }
 ml-kem = { version = "0.3.4", default-features = false, optional = true }
 # The HPKE AEAD of xkv2, AES-256-GCM, under `xkeys-pq`. Default features off: they pull getrandom
 # through aead; nonces come from the HPKE key schedule.

@@ -1,5 +1,10 @@
 # nats-nkeys
 
+[![License Apache 2](https://img.shields.io/badge/License-Apache2-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
+[![Crates.io](https://img.shields.io/crates/v/nats-nkeys.svg)](https://crates.io/crates/nats-nkeys)
+[![Documentation](https://docs.rs/nats-nkeys/badge.svg)](https://docs.rs/nats-nkeys/)
+[![Build Status](https://github.com/nats-io/nkeys.rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nats-io/nkeys.rs/actions)
+
 NATS nkeys for Rust: the Ed25519 identities NATS uses for authentication, and the nkeys string
 encoding of their seeds and public keys. It is ported from the reference implementation,
 [Go nkeys](https://github.com/nats-io/nkeys), and keeps the API of the
@@ -56,7 +61,7 @@ or public key rather than reading it as a signing key.
 **Post-quantum strings in every build.** Go nkeys v0.5.1 generates post-quantum keys on request
 (`CreatePairWithAlg`; its defaults stay Ed25519 and X25519) and reads them wherever it reads a key
 (`SUPQ2…` seeds, `UPQ2…` public keys, `XPQW…` curve keys). Every build of this crate, with or
-without `pq` (that is, with `default-features = false`), recognises them: `is_post_quantum_key` tells them apart, `parse_key_file` finds them,
+without `pq` (that is, with `default-features = false`), recognizes them: `is_post_quantum_key` tells them apart, `parse_key_file` finds them,
 and `parse_decorated_jwt` never hands one out as a JWT. `algorithm` and `prefix` give the
 `Algorithm` and prefix byte of any key string, as Go's `Algorithm` and `Prefix` do: from the header
 alone, so a key of any kind but a seed may have a payload of any length, and nothing is trimmed. A
@@ -94,7 +99,7 @@ An Ed25519 public key that is a small-order point, as Go nkeys v0.4.17 refuses, 
 point at all is refused when it is parsed. Neither rule applies to curve (`X`) keys.
 `verify` accepts exactly what Go's `ed25519.Verify` accepts.
 
-## Moving from `nkeys`
+## Moving from `nkeys` 0.4
 
 | `nkeys` 0.4 | `nats-nkeys` |
 |---|---|
@@ -119,6 +124,34 @@ point at all is refused when it is parsed. Neither rule applies to curve (`X`) k
 | `XKey::from_public_key` decoded any length before checking the key's 32 bytes | only the canonical 56-character string |
 | `XKey::seal` and `open` accepted a low-order peer | refused with the new `ErrorKind::InvalidPeerKey`, the check of RFC 7748 section 6.1 |
 | `XKey::new`, `seal` and `Default` absent on every wasm32 target | present on wasm32-wasip2; absent only on wasm32-unknown-unknown |
+
+### `nkeys` 0.5 and 0.6
+
+The table compares against `nkeys` 0.4.5. `nkeys` 0.5.0 and 0.6.0, both released on 2026-11-30,
+close part of the gap. Their changelog lists:
+
+- **0.5.0:** strict signature verification, a `VerifyError` kind, zeroized seeds, and a
+  wasm32-unknown-unknown build without JavaScript.
+- **0.6.0:** `KeyPair` refuses curve keys, `KeyPair::new` returns a `Result`,
+  `KeyPairType::from_str` refuses unknown names, seeds with an unknown key type are refused, and
+  `KeyPair::from_public_key` refuses small-order public keys.
+
+What that changes in the table, as far as the 0.6.0 source shows:
+
+- **The first four rows and the small-order row:** 0.6 refuses these keys too. Only the error kind
+  can differ: 0.6 gives `IncorrectKeyType` for a curve key, as this crate does, and `VerifyError`
+  for a small-order key.
+- **The unknown-prefix row:** 0.6 refuses seeds with an unknown prefix too, and refuses unknown
+  names in `from_str` with `IncorrectKeyType`.
+- **Every other row still holds.** For example, `From<u8>` still maps an unknown byte to
+  `Operator`, the `Module` and `Service` types remain, and the `XKey` rows are unchanged. `nkeys`
+  still has no whitespace trimming, no `#[non_exhaustive]` and no post-quantum keys, and `seed()`
+  still returns a `String`.
+- **Signature verification:** 0.5.0 verifies with ed25519-dalek's `verify_strict`, while this
+  crate accepts exactly what Go's `ed25519.Verify` accepts. Whether the two disagree on any
+  signature has not been tested.
+
+The differential tests run against `nkeys` 0.4.5.
 
 Unchanged: `new_user`, `new_account`, `new_operator`, `new_cluster` and `new_server`;
 `XKey` with `new`, `new_from_raw`, `from_seed`, `from_public_key`, `seed`, `public_key`,
@@ -474,7 +507,7 @@ refuses neither, as Go.
   since a seed's public key is always canonically encoded, so nobody holds one: every build
   refuses every signature that can be made.
 
-**FIPS, as of 2026-12-04: the `fips` feature is not a validated module.** NIST's FIPS 140-3
+**FIPS, as of 2026-12-14: the `fips` feature is not a validated module.** NIST's FIPS 140-3
 certificates #5596 and #5595 are for the AWS-LC 4 Cryptographic Module (static and dynamic),
 validated on 2026-11-19. What they cover is narrower than any build of this crate:
 
@@ -551,10 +584,10 @@ and kernel statements above may not hold.
   or `DYLD_LIBRARY_PATH` set to the library's directory. On Linux the FIPS build is linked
   statically.
 
-**Licences.** aws-lc-rs is `ISC AND (Apache-2.0 OR ISC)`. aws-lc-sys 0.47.0 is `ISC AND
+**Licenses.** aws-lc-rs is `ISC AND (Apache-2.0 OR ISC)`. aws-lc-sys 0.47.0 is `ISC AND
 (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND
 (Apache-2.0 OR ISC OR MIT-0)`. aws-lc-fips-sys 0.14.4 is `ISC AND (Apache-2.0 OR ISC) AND OpenSSL`,
-and the OpenSSL licence's terms include an advertising clause. `deny-aws-lc.toml` checks that
+and the OpenSSL license's terms include an advertising clause. `deny-aws-lc.toml` checks that
 graph, allowing ISC and OpenSSL only for the crates that carry them.
 
 ## Secrets
@@ -657,7 +690,7 @@ let-chains, which are stable from 1.88. The Ed25519-only build (`default-feature
 libcrux, but the crate's `rust-version` is 1.88 for it too. `xkeys-pq` would need only
 1.87 by itself: x-wing reaches ctutils through ml-kem and digest, and every ctutils release past
 RUSTSEC-2026-0385 (non-constant-time masks) needs 1.87, as does ml-kem 0.3.4 and later, which
-harden their reductions with them. With `xkeys-pq` the crate asks for ctutils 0.4.4 and ml-kem
+harden their reductions with them. With `xkeys-pq` the crate asks for ctutils 0.4.7 and ml-kem
 0.3.4 at least, so a dependent's resolution moves past the affected ctutils 0.4.2. (A library's
 lock file reaches no dependent; this crate's own lock pins ctutils 0.4.9 and ml-kem 0.3.6 for its
 CI.)
@@ -678,7 +711,7 @@ CI.)
 | sha2 0.11, with `pq` | SHA-256, SHA-384 and SHA-512 of the post-quantum IDs; already in the tree through ed25519-dalek. With `xkeys-pq`, its `zeroize` feature, which makes SHA-256's state, and so the HMAC state of every HKDF, wipe on drop |
 | x-wing 0.1.1, with `xkeys-pq` | X-Wing (MLKEM768-X25519), the KEM of xkv2, with `hazmat` (encapsulation from given randomness) and `zeroize` |
 | hkdf 0.13 and aes-gcm 0.11, with `xkeys-pq` | the HPKE key schedule (RFC 9180) and AEAD of xkv2 |
-| ctutils ≥ 0.4.4 and ml-kem ≥ 0.3.4, with `xkeys-pq` | not used directly: floors that keep every dependent's resolution past RUSTSEC-2026-0385 and on ml-kem's hardened releases (both need Rust 1.87) |
+| ctutils ≥ 0.4.7 and ml-kem ≥ 0.3.4, with `xkeys-pq` | not used directly: floors that keep every dependent's resolution past RUSTSEC-2026-0385 and on ml-kem's hardened releases (both need Rust 1.87) |
 
 ## Testing
 
@@ -719,7 +752,7 @@ cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summa
   schedule, export and base nonce on RFC 9180's vector A.1.1 (with an AES-128-GCM seal at sequence
   0) and on an X-Wing vector from Go's `crypto/hpke` test data, which also checks x-wing.
 - **Post-quantum strings in every build** (`tests/post_quantum_strings.rs`, which runs with and
-  without the features): recognised by `is_post_quantum_key`, found in key files, and refused with
+  without the features): recognized by `is_post_quantum_key`, found in key files, and refused with
   `PostQuantumNotEnabled` (or `IncorrectKeyType` for the wrong kind of key) where the build lacks
   the feature, from strings built by an encoder of the test's own and checked against a Go vector
   seed.
@@ -736,19 +769,21 @@ without `xkeys` (`fips` on Linux and macOS only), and the Ed25519-only build wit
 `--no-default-features`. It also checks the crate without
 dev-dependencies, and runs cargo-deny on the default features, which include `pq` (`deny.toml`, no advisory
 exception), on `xkeys` (`deny-xkeys.toml`, the one exception above), on `aws-lc` and `fips`
-(`deny-aws-lc.toml`, no exception, with AWS-LC's licences), and on `xkeys-pq`
+(`deny-aws-lc.toml`, no exception, with AWS-LC's licenses), and on `xkeys-pq`
 (`deny-pq.toml`, the `xkeys` exception). It tests on 1.88, the minimum supported version, and
 stable, `xkeys-pq` also with `aws-lc`.
 
-## The verified core
+## Kept translatable to Lean
 
 The codec core, `src/codec.rs`, is base32, CRC-16, the prefix and role rules, and the role checks
 of the key pair, which decide before the signature library is called. It is written in the
 subset of Rust that [Charon](https://github.com/AeneasVerif/charon) and
-[Aeneas](https://github.com/AeneasVerif/aeneas) translate to Lean, so it can be proved equal to a
-specification of the format as it ships. `fv/` compiles the file on its own, under `#![no_std]`
-with no dependencies, and `scripts/check-aeneas.sh` runs Charon and Aeneas on it and fails on any
-error, `sorry` or `axiom` in the generated Lean. CI runs the same check.
+[Aeneas](https://github.com/AeneasVerif/aeneas) translate to Lean. `fv/` compiles the file on its
+own, under `#![no_std]` with no dependencies, and `scripts/check-aeneas.sh` runs Charon and Aeneas
+on it and fails on any error, `sorry` or `axiom` in the generated Lean, or on a public function
+with no Lean definition. CI runs the same check. That is all that is checked: this repository
+publishes no proofs, so the check shows that the file can be translated and that the translation
+is free of `sorry` and `axiom`, not that the file is correct.
 
 ```sh
 CHARON=/path/to/charon AENEAS=/path/to/aeneas scripts/check-aeneas.sh
@@ -756,6 +791,10 @@ CHARON=/path/to/charon AENEAS=/path/to/aeneas scripts/check-aeneas.sh
 
 Use the `charon` that ships with the Aeneas release, and the Rust nightly its `rust-toolchain`
 file names.
+
+## Feedback
+
+We encourage all folks in the NATS and Rust ecosystems to help us improve this library. Please open issues, submit PRs, etc. We're available in the `rust` channel on [the NATS slack](https://slack.nats.io) as well!
 
 ## License
 

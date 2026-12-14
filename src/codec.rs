@@ -14,8 +14,9 @@
 //! The codec core: base32, CRC-16, the prefix and role rules of the nkeys format, and the role
 //! checks of the Ed25519 key pair.
 //!
-//! This file is translated to Lean by Charon and Aeneas, so that it can be proved equal to the
-//! nkeys spec as it ships. Two things are enforced:
+//! This file is kept in the subset of Rust that Charon and Aeneas translate to Lean, so that
+//! proofs about it as it ships are possible; this repository publishes no proofs. Two things are
+//! enforced:
 //!
 //! - it depends on `core` alone: no `std`, no `alloc`, no other module of this crate and no
 //!   other crate. `fv/lib.rs` compiles it on its own under `#![no_std]` with no dependencies,
@@ -23,7 +24,8 @@
 //! - Charon and Aeneas translate it with no error, and the generated Lean has no `sorry` and
 //!   no `axiom`. `scripts/check-aeneas.sh` checks this, and CI runs it.
 //!
-//! The rest are conventions kept for the proofs, which nothing enforces: the toolchain the check
+//! The rest are conventions kept so that proofs about the file stay practical, which nothing
+//! enforces: the toolchain the check
 //! pins also translates a `for` loop and a `return` inside a loop, but they make the proofs
 //! harder.
 //!
@@ -34,7 +36,7 @@
 //!   secret of its own beyond its local scalars;
 //! - every array index is guarded or provably in bounds, so no function panics on any input.
 //!
-//! Every rule here is a rule of the nkeys spec: a string is accepted only if it is the one
+//! Every rule here is a rule of the nkeys format: a string is accepted only if it is the one
 //! canonical encoding of what it decodes to.
 
 /// The prefix byte of an encoded seed. Base32-encodes to `S`.
@@ -149,7 +151,7 @@ pub fn is_ed25519_role(role: &KeyPairType) -> bool {
 // CRC-16/XMODEM
 
 /// CRC-16/XMODEM (polynomial 0x1021, initial value 0, no reflection, no final xor) of
-/// `data`, bit by bit, as the spec defines it.
+/// `data`, bit by bit, as the nkeys format defines it.
 pub fn crc16(data: &[u8]) -> u16 {
     let mut crc: u16 = 0;
     let mut i: usize = 0;

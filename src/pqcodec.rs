@@ -25,7 +25,7 @@
 //!
 //! The module is compiled in every build, without `pq` too, where only its decoding is used: the
 //! credentials and key-file parsers, `is_post_quantum_key`, `algorithm`, `prefix`, and the
-//! refusals that name a missing feature recognise post-quantum strings in any build. The ID
+//! refusals that name a missing feature recognize post-quantum strings in any build. The ID
 //! hashing, the one part that needs a dependency (sha2), is compiled with `pq` only; of the public
 //! types, `Algorithm` is exported in every build and the others with `pq` only.
 

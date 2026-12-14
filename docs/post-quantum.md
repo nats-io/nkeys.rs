@@ -16,8 +16,8 @@ ways. Go defines the formats; where this note and Go differ, Go is right and thi
 libcrux-ml-dsa; `default-features = false` gives the Ed25519-only build. The crate's `rust-version`
 is 1.88, the minimum of the libcrux 0.0.13 crates behind `pq`. On its own `xkeys-pq`'s dependencies
 need 1.87 (ctutils past RUSTSEC-2026-0385, which x-wing reaches, and ml-kem 0.3.4 and later); it
-asks for ctutils ≥ 0.4.4 and ml-kem ≥ 0.3.4 so that dependents get them too. The Ed25519-only build,
-and `xkeys` alone, gain no dependency. They recognise post-quantum strings (a codec module compiled
+asks for ctutils ≥ 0.4.7 and ml-kem ≥ 0.3.4 so that dependents get them too. The Ed25519-only build,
+and `xkeys` alone, gain no dependency. They recognize post-quantum strings (a codec module compiled
 in every build, without sha2): `parse_decorated_jwt` never returns a post-quantum seed as the JWT,
 `parse_key_file` finds post-quantum keys, and the constructors refuse a valid one with
 `ErrorKind::PostQuantumNotEnabled`, naming the missing feature. Their new public items are

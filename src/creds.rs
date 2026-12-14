@@ -138,7 +138,7 @@ fn is_classical_seed(value: &str) -> bool {
 
 /// Whether `value` decodes as a post-quantum seed (`S<Role>PQ<Param>…`, 61 characters, as Go
 /// nkeys v0.5 writes for a post-quantum key), in every build: the `pq` feature is not needed to
-/// recognise one. The decoded payload is wiped.
+/// recognize one. The decoded payload is wiped.
 fn is_pq_seed(value: &str) -> bool {
     crate::pqcodec::looks_like_pq_seed(value)
         && crate::pqcodec::decode(value.as_bytes())
@@ -347,7 +347,9 @@ fn no_key_found() -> Error {
 /// [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload).
 ///
 /// ```
-/// let seed = nats_nkeys::parse_key_file("SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI\r\n")?;
+/// let seed = nats_nkeys::parse_key_file(
+///     "SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI\r\n",
+/// )?;
 /// let user = nats_nkeys::KeyPair::from_seed(seed)?;
 /// # Ok::<(), nats_nkeys::error::Error>(())
 /// ```

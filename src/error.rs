@@ -86,7 +86,10 @@ pub enum ErrorKind {
 ///
 /// let e = err!(InvalidKeyLength, "expected {} characters, got {}", 56, 57);
 /// assert_eq!(e.kind(), ErrorKind::InvalidKeyLength);
-/// assert_eq!(e.to_string(), "Invalid key length: expected 56 characters, got 57");
+/// assert_eq!(
+///     e.to_string(),
+///     "Invalid key length: expected 56 characters, got 57"
+/// );
 /// ```
 #[macro_export]
 macro_rules! err {

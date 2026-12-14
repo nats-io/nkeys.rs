@@ -119,7 +119,7 @@
 //! ML-DSA type. With `xkeys-pq`, `XKey` also holds X-Wing curve keys and seals in the xkv2 format.
 //!
 //! `default-features = false` gives the Ed25519-only build, without libcrux-ml-dsa. In every
-//! build, with or without these features, the crate recognises post-quantum key
+//! build, with or without these features, the crate recognizes post-quantum key
 //! strings: [`is_post_quantum_key`] tells them apart, [`parse_key_file`] finds them, and
 //! [`parse_decorated_jwt`] never hands one out as a JWT. [`algorithm`] and [`prefix`] read the
 //! [`Algorithm`] and prefix byte of any key string from its header, as Go's `Algorithm` and
@@ -185,9 +185,17 @@
 //! features change nothing.
 
 #![forbid(unsafe_code)]
+#![deny(unreachable_pub)]
+#![deny(rustdoc::broken_intra_doc_links)]
+#![deny(rustdoc::private_intra_doc_links)]
+#![deny(rustdoc::invalid_codeblock_attributes)]
+#![deny(rustdoc::invalid_rust_codeblocks)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod backend;
+// src/codec.rs is also compiled on its own, as a public module, for the Aeneas check (fv/, and
+// scripts/check-aeneas.sh reads its `pub fn`s), so its items stay `pub`.
+#[allow(unreachable_pub)]
 mod codec;
 mod creds;
 pub mod ed25519;
@@ -199,6 +207,8 @@ pub mod mldsa;
 mod pq;
 // Compiled in every build: the default build needs only its seed decoding, so that a
 // credentials file never hands out a post-quantum seed as its JWT (`creds.rs`).
+// `KeyKind` and `DecodedKey` are public only with `pq`; without it they are used inside the crate.
+#[cfg_attr(not(feature = "pq"), allow(unreachable_pub))]
 mod pqcodec;
 mod secret;
 #[cfg(test)]
@@ -616,7 +626,7 @@ pub(crate) fn decode_seed_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Post-quantum key strings, recognised in every build
+// Post-quantum key strings, recognized in every build
 
 /// Whether `source` is a post-quantum nkey string in the format of Go nkeys v0.5: an ML-DSA or
 /// X-Wing seed, full public key, ID or private key (`SUPQ2…`, `UPQ2…`, `XPQW…`, `PPQ2…` and the
@@ -632,7 +642,9 @@ pub(crate) fn decode_seed_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
 /// ```
 /// let go_v05_user_seed = "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2";
 /// assert!(nats_nkeys::is_post_quantum_key(go_v05_user_seed));
-/// assert!(!nats_nkeys::is_post_quantum_key("SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI"));
+/// assert!(!nats_nkeys::is_post_quantum_key(
+///     "SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKH5LI"
+/// ));
 /// ```
 pub fn is_post_quantum_key(source: &str) -> bool {
     let source = trim_key(source);
@@ -657,7 +669,10 @@ pub fn is_post_quantum_key(source: &str) -> bool {
 /// use nats_nkeys::Algorithm;
 ///
 /// let go_v05_user_seed = "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2";
-/// assert_eq!(nats_nkeys::algorithm(go_v05_user_seed), Some(Algorithm::MlDsa44));
+/// assert_eq!(
+///     nats_nkeys::algorithm(go_v05_user_seed),
+///     Some(Algorithm::MlDsa44)
+/// );
 /// assert!(nats_nkeys::algorithm(go_v05_user_seed).is_some_and(|a| a.is_post_quantum()));
 /// assert_eq!(nats_nkeys::algorithm(&format!(" {go_v05_user_seed}")), None);
 /// ```
