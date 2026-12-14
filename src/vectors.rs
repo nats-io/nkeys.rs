@@ -11,7 +11,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The nkeys spec's conformance vectors, run under the harness contract of their README
+//! The NATS nkeys conformance vectors, run under the harness contract of their README
 //! (`tests/data/README.md` says where the vendored copy comes from).
 //!
 //! The harness lives inside the crate, not in `tests/`, because four of the seven operations
@@ -109,7 +109,7 @@ fn byte_of_letter(letter: &str) -> u8 {
     v << 3
 }
 
-/// The spec's `decodeTyped`, framed here from the core's base32 and CRC: the decoded bytes
+/// The specification's `decodeTyped`, framed here from the core's base32 and CRC: the decoded bytes
 /// must be the exact prefix byte, a payload and the little-endian CRC of both.
 fn typed_decode(prefix: u8, input: &[u8]) -> Option<Vec<u8>> {
     let mut raw = vec![0u8; input.len() * 5 / 8];
@@ -125,7 +125,7 @@ fn typed_decode(prefix: u8, input: &[u8]) -> Option<Vec<u8>> {
     Some(raw[1..n - 2].to_vec())
 }
 
-/// The spec's `encodeTyped`, framed here from the core's base32 and CRC.
+/// The specification's `encodeTyped`, framed here from the core's base32 and CRC.
 fn typed_encode(prefix: u8, payload: &[u8]) -> String {
     let mut raw = vec![prefix];
     raw.extend_from_slice(payload);
@@ -340,7 +340,7 @@ fn curve_key_pair(text: &str) -> Result<Outcome, String> {
     })
 }
 
-/// What the spec says the case gives.
+/// What the specification says the case gives.
 fn expected(case: &Value) -> Outcome {
     if case["verdict"] == "reject" {
         return Outcome::Reject;
@@ -518,7 +518,7 @@ fn check(vectors: &str, deviations: &str, not_offered: &str) -> Report {
             (false, false) => failures.push(format!("{id}: expected {want:?}, got {got:?}")),
             // Rule 4: a listed case that agrees fails the run, so the list only shrinks.
             (true, true) => failures.push(format!(
-                "{id}: on the deviation list, but agrees with the spec"
+                "{id}: on the deviation list, but agrees with the specification"
             )),
         }
     }

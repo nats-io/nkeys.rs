@@ -1,19 +1,19 @@
-# Where nats-nkeys differs from the nkeys spec's vectors: one tag or case id per line.
-# A listed case on which the crate agrees with the spec fails the run, so this list only
+# Where nats-nkeys differs from the NATS nkeys conformance vectors: one tag or case id per line.
+# A listed case on which the crate agrees with the specification fails the run, so this list only
 # shrinks. See README.md in this directory.
 
 # A permitted rejection, not a defect: an Ed25519 public key whose bytes are not a curve point
-# is refused when it is parsed, where the spec, which does no curve arithmetic, accepts it.
-# Listed by id rather than by the tag, since the crate agrees with the spec on the third case
+# is refused when it is parsed, where the specification, which does no curve arithmetic, accepts it.
+# Listed by id rather than by the tag, since the crate agrees with the specification on the third case
 # with the tag, encode-public/not-a-point/operator-y8: encoding checks no points.
 public/not-a-point/user-y2
 public/not-a-point/account-y7
 
 # Whitespace around a key: the crate's constructors and decoders trim it before reading the key,
 # as Go nkeys v0.5.1's FromPublicKey, FromSeed and DecodeSeed do (strings.TrimSpace,
-# bytes.TrimSpace: Unicode white space), where the spec reads the string as it is. What is left
-# is the canonical string, so the crate gives the key the spec gives for it. Listed by id: the crate
-# agrees with the spec on the other crlf and non-alphabet cases, whose CR, LF or space is inside
+# bytes.TrimSpace: Unicode white space), where the specification reads the string as it is. What is left
+# is the canonical string, so the crate gives the key the specification gives for it. Listed by id: the crate
+# agrees with the specification on the other crlf and non-alphabet cases, whose CR, LF or space is inside
 # the string, and on typed/crlf/lf-end, which the codec core runs without trimming.
 public/crlf/lf-end
 public/crlf/crlf-end
