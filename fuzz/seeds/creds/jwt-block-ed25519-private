@@ -1,0 +1,13 @@
+-----BEGIN NATS USER JWT-----
+PD5CAY5RNHRVLXQFV3BNKUKNPDSNH7KJ6O5KVDOGTND3DI2AU57GZMIZAZDLFL7SUGYJK6FTVFDPZTP2QHSUMRP5NGB6D3ZKP4YE4XSVUJPA
+------END NATS USER JWT------
+
+************************* IMPORTANT *************************
+NKEY Seed printed below can be used to sign and prove identity.
+NKEYs are sensitive and should be treated as secrets.
+
+-----BEGIN USER NKEY SEED-----
+SUAPUIDDWFU6GVO6AWXMFVKRJV4OJU75JHZ3VKUNY2NUPMNDICTX43BKQ4
+------END USER NKEY SEED------
+
+*************************************************************

@@ -147,11 +147,13 @@ impl XWingKey {
     }
 
     /// Seals `input` for `recipient` with the given X-Wing encapsulation randomness and, for the
-    /// sender's signature, the given ML-DSA randomness (`None`: the deterministic variant).
+    /// sender's signature, the given ML-DSA randomness (`None`: the deterministic variant). A
+    /// recipient the caller could not take (a key of the other algorithm) is refused after a
+    /// public-only key, as Go's `Seal` refuses a public-only key before it reads the recipient.
     pub(crate) fn seal(
         &self,
         input: &[u8],
-        recipient: &XWingKey,
+        recipient: Result<&XWingKey>,
         randomness: &[u8; RANDOMNESS_LEN],
         signing_randomness: Option<&[u8; 32]>,
     ) -> Result<Vec<u8>> {
@@ -161,6 +163,7 @@ impl XWingKey {
                 "this curve key has only a public key and cannot seal"
             )
         })?;
+        let recipient = recipient?;
         seal_as(
             &self.digest,
             &secret.signer,
@@ -171,8 +174,10 @@ impl XWingKey {
         )
     }
 
-    /// Opens a sealed message from `sender`.
-    pub(crate) fn open(&self, input: &[u8], sender: &XWingKey) -> Result<Vec<u8>> {
+    /// Opens a sealed message from `sender`. A sender the caller could not take (a key of the
+    /// other algorithm) is refused after the framing checks, as Go's `Open` refuses its sender
+    /// after them.
+    pub(crate) fn open(&self, input: &[u8], sender: Result<&XWingKey>) -> Result<Vec<u8>> {
         let secret = self.secret.as_ref().ok_or_else(|| {
             err!(
                 SignatureError,
@@ -180,6 +185,7 @@ impl XWingKey {
             )
         })?;
         check_sealed_framing(input)?;
+        let sender = sender?;
         let (aad, ct) = input.split_at(XKV2.len() + ENC_LEN);
         let enc = x_wing::Ciphertext::try_from(&aad[XKV2.len()..]).expect("1,120 bytes");
         let mut shared = secret.kem.try_decapsulate(&enc).map_err(|_| {
@@ -599,11 +605,13 @@ mod tests {
             None,
         )
         .unwrap();
-        let e = recipient.open(&ct, &sender).unwrap_err();
+        let e = recipient.open(&ct, Ok(&sender)).unwrap_err();
         assert_eq!(e.kind(), crate::error::ErrorKind::VerifyError);
         // The same message, honestly sealed, opens.
-        let ct = sender.seal(b"forged", &recipient, &[4; 64], None).unwrap();
-        assert_eq!(recipient.open(&ct, &sender).unwrap(), b"forged");
+        let ct = sender
+            .seal(b"forged", Ok(&recipient), &[4; 64], None)
+            .unwrap();
+        assert_eq!(recipient.open(&ct, Ok(&sender)).unwrap(), b"forged");
     }
 
     #[test]

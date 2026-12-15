@@ -571,3 +571,266 @@ fn post_quantum_seeds_are_never_a_jwt_in_any_build() {
     let not_a_seed = "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KRA";
     assert_eq!(parse_decorated_jwt(not_a_seed).unwrap(), not_a_seed);
 }
+
+/// SEC-002 test keys. Private keys as Go nkeys v0.5.1's `KeyPair.PrivateKey()` writes them, each
+/// for a seed used above, paired with that seed: the private key's payload starts with the
+/// seed's 32 bytes (Ed25519: seed then public key; the others: the seed alone).
+const SEC_002_PRIVATE_KEYS: [(&str, &str); 5] = [
+    // Ed25519, 108 characters: the user seed SEED.
+    (
+        "PDUYLJFB6IZKM6ZFDBC473EE36XCJO55IV4DI4QVH7BXKFHVICIKRSPLJTFZZXRIUYURFAUYTKW4ZVUKY7VSCCFY6BMLLLAVEZP34EFLC47Q",
+        SEED,
+    ),
+    // ML-DSA-44 user and ML-DSA-87 operator, 60 characters.
+    (
+        "PPQ2AIBBEIRSIJJGE4UCSKRLFQWS4LZQGEZDGNBVGY3TQOJ2HM6D2PR7MP6A",
+        "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2",
+    ),
+    (
+        "PPQ5AYDBMJRWIZLGM5UGS2TLNRWW433QOFZHG5DVOZ3XQ6L2PN6H27T77LKQ",
+        "SOPQ5ADAMFRGGZDFMZTWQ2LKNNWG23TPOBYXE43UOV3HO6DZPJ5XY7L6P4X2W",
+    ),
+    // X25519, 56 characters, and X-Wing, 60 characters.
+    (
+        "PAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDAVK",
+        "SXAACAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAN4QM",
+    ),
+    (
+        "PPQWBAEBQKBYJBMGQ6EITCULRSGY5D4QSGJJHFEVS2LZRGM2TOOJ3HU7EFAQ",
+        "SXPQWAEAQGBIHBEFQ2DYRCMKROGI3DUPSCIZFE4USWLJPGEZTKNZZHM6T6A26",
+    ),
+];
+
+/// Every secret spelling SEC-002 is about: classical and post-quantum seeds in lower case, mixed
+/// case and with base32 padding, private keys of every algorithm, as they are and in lower case,
+/// and the spellings Go nkeys v0.4's lenient base32 decoding takes for a key.
+fn sec_002_secret_spellings() -> Vec<String> {
+    let pad = |s: &str| format!("{s}{}", "=".repeat((8 - s.len() % 8) % 8));
+    let mut spellings = Vec::new();
+    for seed in [SEED, SEC_002_PRIVATE_KEYS[1].1, SEC_002_PRIVATE_KEYS[4].1] {
+        spellings.push(seed.to_lowercase());
+        spellings.push(format!("{}{}", &seed[..20], seed[20..].to_lowercase()));
+        spellings.push(pad(seed));
+        spellings.push(pad(&seed.to_lowercase()));
+    }
+    for (private, _) in SEC_002_PRIVATE_KEYS {
+        spellings.push(private.to_owned());
+        spellings.push(private.to_lowercase());
+    }
+    // Spellings that Go nkeys v0.4 decodes as the key, checked with Go nkeys v0.4.16, or whose
+    // canonical spelling v0.5 decodes. Other bits in the unused low bits of the last character:
+    // the user seed (two bits), the Ed25519 private key (four), and a post-quantum seed (one)
+    // and private key (four).
+    let last = |key: &str, c: char| format!("{}{c}", &key[..key.len() - 1]);
+    spellings.push(last(SEED, 'J'));
+    spellings.push(last(SEED, 'J').to_lowercase());
+    spellings.push(last(SEC_002_PRIVATE_KEYS[0].0, 'R'));
+    spellings.push(last(SEC_002_PRIVATE_KEYS[1].1, '3'));
+    spellings.push(last(SEC_002_PRIVATE_KEYS[1].0, 'B'));
+    // A last group of one, three or six characters, which Go nkeys v0.4 ignores, after the
+    // X25519 private key, whose 56 characters are whole groups of eight.
+    for extra in ["A", "AAA", "AAAAAA"] {
+        spellings.push(format!("{}{extra}", SEC_002_PRIVATE_KEYS[3].0));
+    }
+    // The user seed with junk in the low three bits of its second byte, which Go nkeys v0.4's
+    // `DecodeSeed` does not read: v0.4.16 loads it as SEED.
+    spellings.push("SUC6TBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKATYA".to_owned());
+    // A private-key string of 40 bytes, a length no key has, which Go nkeys v0.4's `Decode`
+    // takes.
+    spellings
+        .push("PAIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCGIHC".to_owned());
+    // The user seed followed by one more byte, and by eight, the CRC recomputed: Go nkeys
+    // v0.1.3 to v0.4.15 load each as SEED, with its public key, and sign with its first 32 bytes.
+    spellings.push("SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKAAX4DA".to_owned());
+    spellings
+        .push("SUAOTBNEUHZDFJT3EUMELT7MQTP24JF3XVCXQNDSCU74G5IU6VAJBKAAAAAAAAAAAAAIVHY".to_owned());
+    spellings
+}
+
+fn sec_002_first_block(value: &str) -> String {
+    format!(
+        "-----BEGIN NATS USER JWT-----\n{value}\n------END NATS USER JWT------\n\n\
+         -----BEGIN USER NKEY SEED-----\n{SEED}\n------END USER NKEY SEED------\n"
+    )
+}
+
+/// SEC-002: `parse_decorated_jwt` never hands out a seed in another spelling (lower or mixed case,
+/// base32 `=` padding, other unused bits, the spellings Go nkeys v0.4 decodes), nor a private key
+/// of any algorithm, as the JWT. Each is the secret: the seed comes back from it by upper-casing,
+/// dropping the padding and decoding as Go nkeys v0.4 does, and every private key holds its
+/// seed's 32 bytes. Go nkeys v0.5.1 returns all of them, as it returns a canonical seed.
+#[test]
+fn test_security_sec_002_secret_spellings_never_returned_as_jwt() {
+    let spellings = sec_002_secret_spellings();
+    for value in &spellings {
+        let block = sec_002_first_block(value);
+        for contents in [
+            block.clone(),
+            crlf(&block),
+            format!("{value}\n"),
+            value.clone(),
+        ] {
+            let err = parse_decorated_jwt(&contents).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidPayload, "{contents:?}");
+            assert_eq!(
+                err.to_string(),
+                "Invalid payload: the credentials file holds an nkey seed or private key where its \
+                 user JWT should be"
+            );
+            let msg = format!("{err} {err:?}").to_uppercase();
+            let upper = value.to_uppercase();
+            for i in 0..=upper.len() - 8 {
+                assert!(
+                    !msg.contains(&upper[i..i + 8]),
+                    "message echoes the key: {msg}"
+                );
+            }
+        }
+        // A JWT block before it is still found: the secret is only refused, never skipped over.
+        let jwt_first = format!(
+            "-----BEGIN NATS USER JWT-----\n{JWT}\n------END NATS USER JWT------\n\n{block}"
+        );
+        assert_eq!(parse_decorated_jwt(&jwt_first).unwrap(), JWT);
+    }
+
+    // What is refused is the secret: upper-casing gives the seed back...
+    assert_eq!(
+        KeyPair::from_seed(&SEED.to_lowercase().to_uppercase())
+            .unwrap()
+            .public_key(),
+        user_public()
+    );
+    // ...and each private key holds its seed's 32 bytes.
+    #[cfg(feature = "pq")]
+    for (private, seed) in SEC_002_PRIVATE_KEYS {
+        let private = nats_nkeys::decode_key(private).unwrap();
+        let seed = nats_nkeys::decode_key(seed).unwrap();
+        assert_eq!(private.kind(), nats_nkeys::KeyKind::PrivateKey);
+        assert_eq!(seed.kind(), nats_nkeys::KeyKind::Seed);
+        assert_eq!(&private.payload()[..32], seed.payload());
+    }
+
+    // What is not a secret is still handed out, as Go does: a public key in any case, a short
+    // token, the JWT, a private-key string of one byte (too short to hold a key), and a string
+    // with the seed prefix and 40 bytes whose role bits name no role (prefix byte 2), which no Go
+    // nkeys version from v0.1.3 to v0.5.1 loads as a seed or decodes as a private key.
+    let public = user_public();
+    for value in [
+        public.as_str(),
+        &public.to_lowercase(),
+        "foo",
+        JWT,
+        "PAA5DEI",
+        "SAIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCE3I4",
+    ] {
+        assert_eq!(
+            parse_decorated_jwt(&sec_002_first_block(value)).unwrap(),
+            value
+        );
+    }
+}
+
+/// SEC-017: the trimmed reading finds Go's blocks in the trimmed lines, so a closing line starts
+/// with three dashes and ends with three more, as in Go: a line such as `x---END---` opens a
+/// block but does not close one. Go finds no block in any of these files, whose value lines
+/// start with a space, so the crate does not return Go's answer for them either way: Go's
+/// `ParseDecoratedJWT` returns each whole file and `ParseDecoratedUserNKey` refuses each.
+#[test]
+fn trimmed_reading_needs_a_closing_line() {
+    let jwt = "eyJ0eXAi.eyJqdGki.c_XQT04w";
+    let closed = format!("---a---\n {jwt}\n---END---\n");
+    let not_closed = format!("---a---\n {jwt}\nx---END---\n");
+    for contents in [closed.clone(), crlf(&closed)] {
+        assert_eq!(parse_decorated_jwt(&contents).unwrap(), jwt);
+    }
+    for contents in [not_closed.clone(), crlf(&not_closed)] {
+        let err = parse_decorated_jwt(&contents).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidPayload);
+    }
+
+    // An account seed line, then a JWT block and a user seed block, each value line indented.
+    // With closing lines, the trimmed reading's second block is the user seed. Without, that
+    // reading has no block, and its seed is the first seed line, the account seed.
+    let account = KeyPair::new_from_raw(KeyPairType::Account, [7; 32]).unwrap();
+    let account_seed = account.seed().unwrap();
+    let file = |close: &str| {
+        format!(
+            "{}\n---a---\n {jwt}\n{close}\n---b---\n {SEED}\n{close}\n",
+            &*account_seed
+        )
+    };
+    let closed = file("---END---");
+    let not_closed = file("x---END---");
+    for contents in [closed.clone(), crlf(&closed)] {
+        let user = parse_decorated_user_nkey(&contents).unwrap();
+        assert_eq!(user.public_key(), user_public());
+    }
+    for contents in [not_closed.clone(), crlf(&not_closed)] {
+        let err = parse_decorated_user_nkey(&contents).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::IncorrectKeyType);
+    }
+    // Go nkeys' reading gives the account seed line, which the general parser takes, as Go does.
+    for contents in [closed, not_closed] {
+        let kp = parse_decorated_nkey(&contents).unwrap();
+        assert_eq!(kp.public_key(), account.public_key());
+    }
+}
+
+/// `read_key_file` reads a file of 1 MiB and refuses one a byte longer, from disk and from a
+/// FIFO, whose size is not known in advance, so the buffer grows as it reads.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[test]
+fn read_key_file_reads_up_to_1_mib() {
+    use std::io::ErrorKind as IoKind;
+
+    const LIMIT: usize = 1 << 20;
+    // A comment line, then the seed on the last line: `size` bytes in all.
+    let contents = |size: usize| {
+        let tail = format!("\n{SEED}\n");
+        let mut contents = "#".repeat(size - tail.len()).into_bytes();
+        contents.extend_from_slice(tail.as_bytes());
+        contents
+    };
+    #[track_caller]
+    fn check(result: std::io::Result<nats_nkeys::SecretString>, size: usize) {
+        if size <= LIMIT {
+            assert_eq!(&*result.unwrap(), SEED);
+        } else {
+            let err = result.unwrap_err();
+            assert_eq!(err.kind(), IoKind::InvalidData);
+            let inner = err.get_ref().unwrap().downcast_ref::<Error>().unwrap();
+            assert_eq!(inner.kind(), ErrorKind::InvalidPayload);
+            // Refused for its size, not for a key search over a cut-off file.
+            assert_eq!(
+                inner.to_string(),
+                "Invalid payload: the key file is larger than 1 MiB"
+            );
+        }
+    }
+
+    let dir = std::env::temp_dir().join(format!("nats-nkeys-limit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for size in [LIMIT, LIMIT + 1] {
+        let path = dir.join(format!("file-{size}.nk"));
+        std::fs::write(&path, contents(size)).unwrap();
+        check(nats_nkeys::read_key_file(&path), size);
+    }
+    #[cfg(unix)]
+    for size in [LIMIT, LIMIT + 1] {
+        use std::io::Write;
+
+        let fifo = dir.join(format!("fifo-{size}.nk"));
+        let status = std::process::Command::new("mkfifo").arg(&fifo).status();
+        assert!(status.unwrap().success());
+        let (path, contents) = (fifo.clone(), contents(size));
+        let writer = std::thread::spawn(move || {
+            let mut f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+            for chunk in contents.chunks(1000) {
+                f.write_all(chunk).unwrap();
+            }
+        });
+        check(nats_nkeys::read_key_file(&fifo), size);
+        writer.join().unwrap();
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -241,30 +241,41 @@ impl XKey {
 
     /// Opens a sealed message from `sender`, returning the plaintext.
     ///
-    /// Fails with [`SignatureError`](crate::error::ErrorKind::SignatureError) if this key has
-    /// only a public key; [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload) if
-    /// `input` is shorter than 44 bytes, too short to hold the version, the nonce and the tag,
-    /// or the box does not open (a wrong key, or a changed byte);
-    /// [`InvalidPrefix`](crate::error::ErrorKind::InvalidPrefix) if it does not start with the
-    /// version `xkv1`; and [`InvalidPeerKey`](crate::error::ErrorKind::InvalidPeerKey) if
-    /// `sender`'s X25519 shared secret with this key is all zeros, the check of RFC 7748
-    /// section 6.1, which every low-order point fails and no key made from a seed does.
-    /// Go nkeys v0.5.1 refuses it too, through Go's `crypto/ecdh`, as libsodium does; v0.4.18
-    /// opens such a message.
+    /// An xkv1 box authenticates the pair of keys, not the direction: both keys derive the same
+    /// box key, so a message this key sealed to `sender` also opens here as if `sender` had
+    /// sealed it, as in Go nkeys. An application that both sends and receives xkv1 with the same
+    /// peer has to tell the directions apart itself, for example by message type. xkv2 does not
+    /// have this property.
     ///
-    /// An X-Wing key opens xkv2 messages from an X-Wing sender: it fails with
+    /// Fails with [`SignatureError`](crate::error::ErrorKind::SignatureError) if this key has
+    /// only a public key. Then, in Go nkeys v0.5.1's order, with
     /// [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload) if `input` is shorter than
-    /// 3,560 bytes or does not open (a wrong key, a changed byte, or an X-Wing encapsulation
-    /// whose X25519 part is low-order), with
-    /// [`InvalidPrefix`](crate::error::ErrorKind::InvalidPrefix) if it does not start with `xkv2`,
-    /// and with
-    /// [`VerifyError`](crate::error::ErrorKind::VerifyError) if it opens but the sender's ML-DSA-44
-    /// signature does not verify. A sender of the other algorithm is refused with
-    /// [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType).
+    /// 4 bytes, too short to hold the version;
+    /// [`InvalidPrefix`](crate::error::ErrorKind::InvalidPrefix) if it does not start with the
+    /// version `xkv1`; and [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload) if it is
+    /// shorter than 44 bytes, too short to hold the version, the nonce and the tag. Last, with
+    /// [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType) for a sender of the other
+    /// algorithm; [`InvalidPeerKey`](crate::error::ErrorKind::InvalidPeerKey) if `sender`'s
+    /// X25519 shared secret with this key is all zeros, the check of RFC 7748 section 6.1,
+    /// which every low-order point fails and no key made from a seed does; and
+    /// [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload) if the box does not open (a
+    /// wrong key, or a changed byte). Go nkeys v0.5.1 refuses a low-order sender too, through
+    /// Go's `crypto/ecdh`, as libsodium does; v0.4.18 opens such a message.
+    ///
+    /// An X-Wing key opens xkv2 messages from an X-Wing sender. It fails, in Go nkeys v0.5.1's
+    /// order, with [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload) if `input` is
+    /// shorter than 4 bytes; [`InvalidPrefix`](crate::error::ErrorKind::InvalidPrefix) if it does
+    /// not start with `xkv2`; [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload) if it
+    /// is shorter than 3,560 bytes; then
+    /// [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType) for a sender of the other
+    /// algorithm; [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload) if it does not
+    /// open (a wrong key, a changed byte, or an X-Wing encapsulation whose X25519 part is
+    /// low-order); and [`VerifyError`](crate::error::ErrorKind::VerifyError) if it opens but
+    /// the sender's ML-DSA-44 signature does not verify.
     pub fn open(&self, input: &[u8], sender: &Self) -> Result<Vec<u8>> {
         #[cfg(feature = "xkeys-pq")]
         if let Inner::XWing(key) = &self.inner {
-            return key.open(input, xwing_peer(sender, "sender")?);
+            return key.open(input, xwing_peer(sender, "sender"));
         }
         let seed = self.secret_bytes().map_err(|e| match e.kind() {
             ErrorKind::IncorrectKeyType => err!(
@@ -273,13 +284,18 @@ impl XKey {
             ),
             _ => e,
         })?;
-        if input.len() <= XKV1.len() + NONCE_LENGTH {
-            return Err(err!(
+        // Go nkeys v0.5.1's order: long enough for the version, the version, then long enough
+        // for the version, the nonce and the tag.
+        let too_short = || {
+            err!(
                 InvalidPayload,
-                "expected more than {} bytes, got {} bytes",
-                XKV1.len() + NONCE_LENGTH,
+                "expected at least {} bytes, the version, the nonce and the tag, got {} bytes",
+                XKV1.len() + NONCE_LENGTH + TAG_LENGTH,
                 input.len()
-            ));
+            )
+        };
+        if input.len() < XKV1.len() {
+            return Err(too_short());
         }
         let Some(rest) = input.strip_prefix(XKV1) else {
             return Err(err!(
@@ -288,12 +304,7 @@ impl XKey {
             ));
         };
         if input.len() < XKV1.len() + NONCE_LENGTH + TAG_LENGTH {
-            return Err(err!(
-                InvalidPayload,
-                "expected at least {} bytes, the version, the nonce and the tag, got {} bytes",
-                XKV1.len() + NONCE_LENGTH + TAG_LENGTH,
-                input.len()
-            ));
+            return Err(too_short());
         }
         let (nonce, sealed) = rest.split_at(NONCE_LENGTH);
         salsa_box(seed, x25519_peer(sender, "sender")?, "sender")?
@@ -324,7 +335,7 @@ impl XKey {
     pub fn seal(&self, input: &[u8], recipient: &Self) -> Result<Vec<u8>> {
         #[cfg(feature = "xkeys-pq")]
         if let Inner::XWing(key) = &self.inner {
-            let recipient = xwing_peer(recipient, "recipient")?;
+            let recipient = xwing_peer(recipient, "recipient");
             let mut randomness = Zeroizing::new([0u8; crate::xkv2::RANDOMNESS_LEN]);
             let mut signing = Zeroizing::new([0u8; 32]);
             crate::fill_random(&mut randomness[..])?;
@@ -472,14 +483,20 @@ impl XKey {
     /// deterministic variant of ML-DSA for the sender's signature. The same keys, input and
     /// randomness give the same bytes, as in the known-answer tests.
     ///
-    /// The randomness must never be used twice: two messages sealed with it to the same
-    /// recipient share their AES-256-GCM key and nonce, which reveals both plaintexts and lets
-    /// anyone forge messages. Use [`seal`](Self::seal), which draws fresh randomness, unless it
-    /// has to be fixed, as in tests or on wasm32-unknown-unknown.
+    /// The randomness must come from a cryptographically secure generator, stay secret and be
+    /// used once: anyone who knows it can open the message. The 64 bytes are the ML-KEM-768
+    /// coins and the ephemeral X25519 secret, so the encapsulation, and with it the key that
+    /// seals the message, follow from them and the two public keys. Used twice, from the same
+    /// sender to the same recipient, it repeats the AES-256-GCM key and nonce, which reveals the
+    /// XOR of the plaintexts, and any other sender who used it for the same recipient can
+    /// decrypt the message. The sender's ML-DSA-44 signature still stops forged plaintexts. Use
+    /// [`seal`](Self::seal), which draws fresh randomness, unless it has to be fixed, as in
+    /// tests or on wasm32-unknown-unknown.
     ///
-    /// Fails with [`SignatureError`](crate::error::ErrorKind::SignatureError) if this key has only
-    /// a public key; [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm) if it is an
-    /// X25519 key (use [`seal_with_nonce`](Self::seal_with_nonce));
+    /// Fails with [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm) if this key is
+    /// an X25519 key (use [`seal_with_nonce`](Self::seal_with_nonce));
+    /// [`SignatureError`](crate::error::ErrorKind::SignatureError) if it has only a public key,
+    /// whatever the recipient, as Go's `Seal` refuses a public-only key first;
     /// [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType) if `recipient` is not an
     /// X-Wing key; and [`InvalidPeerKey`](crate::error::ErrorKind::InvalidPeerKey) if the
     /// recipient's X25519 part gives an all-zero X25519 shared secret with the ephemeral key, as
@@ -497,7 +514,7 @@ impl XKey {
                  seal_with_nonce"
             ));
         };
-        key.seal(input, xwing_peer(recipient, "recipient")?, randomness, None)
+        key.seal(input, xwing_peer(recipient, "recipient"), randomness, None)
     }
 
     fn from_xwing_master(master: Zeroizing<[u8; 32]>) -> Self {

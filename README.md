@@ -72,12 +72,13 @@ rather than read it as a signing key; curve keys are `XKey`s.
 
 Every build recognizes the post-quantum strings of Go nkeys v0.5.1 (`SUPQ2…` seeds, `UPQ2…`
 public keys, `XPQW…` curve keys), with or without `pq`: `is_post_quantum_key` tells them apart,
-`parse_key_file` finds them, and `parse_decorated_jwt` never returns one as a JWT. `algorithm` and
-`prefix` read the `Algorithm` and prefix byte of any key string from its header, as Go's
-`Algorithm` and `Prefix` do. A build without `pq` refuses a valid ML-DSA key in
-`KeyPair::from_seed` and `KeyPair::from_public_key` (and one without `xkeys-pq` an X-Wing key in
-`XKey::from_seed` and `XKey::from_public_key`) with `ErrorKind::PostQuantumNotEnabled`, whose
-message names the feature, rather than as a malformed key.
+`parse_key_file` finds them, and `parse_decorated_jwt` never returns a post-quantum seed or
+private key as a JWT. `algorithm` and `prefix` read the `Algorithm` and prefix byte of any key
+string from its header, as Go's `Algorithm` and `Prefix` do. A build without `pq` refuses a valid
+ML-DSA key in `KeyPair::from_seed` and `KeyPair::from_public_key` (and one without `xkeys-pq` an
+X-Wing key in `XKey::from_seed` and `XKey::from_public_key`) with
+`ErrorKind::PostQuantumNotEnabled`, whose message names the feature, rather than as a malformed
+key.
 
 ## Strict parsing
 
@@ -144,6 +145,7 @@ which both crates parse: `nkeys::KeyPair::from_seed(&key_pair.seed()?)`.
 | `XKey::from_public_key` with an Ed25519 key: `InvalidPrefix` | `IncorrectKeyType`, small-order Ed25519 keys included |
 | `XKey::from_public_key` decoded any length before checking the key's 32 bytes | only the canonical 56-character string |
 | `XKey::seal` and `open` accepted a low-order peer | refused with the new `ErrorKind::InvalidPeerKey`, the check of RFC 7748 section 6.1 |
+| `XKey::open` of 4 to 28 bytes with a wrong version: `InvalidPayload` | `InvalidPrefix`, in Go nkeys v0.5.1's order |
 | `XKey::new`, `seal` and `Default` absent on every wasm32 target | present on wasm32-wasip2; absent only on wasm32-unknown-unknown |
 
 Everything else keeps its name and signature, under the same features. New, from Go nkeys:
@@ -199,7 +201,10 @@ fn main() -> Result<(), nats_nkeys::error::Error> {
   reading fails do they read the file again with every line trimmed, so spaces or tabs around
   the lines do not stop them. LF and CRLF files read the same. The seed itself is always parsed
   strictly.
-- `parse_decorated_jwt` never returns a seed, nor text holding one.
+- `parse_decorated_jwt` never returns a seed or a private key (`P…`) as the JWT: no string that
+  Go nkeys from v0.1.3 to v0.5.1 loads as a seed of at least 32 bytes, or decodes as a private key
+  of at least 32 bytes, in any letter case, with or without `=` signs, or with other bits in the
+  unused low bits of its last character.
 - `parse_decorated_nkey` takes only operator, account and user seeds, as in Go;
   `parse_decorated_user_nkey` only user seeds.
 - The parsers take text: convert a file that is not UTF-8, such as one with a Latin-1 comment
@@ -435,9 +440,13 @@ others. A sealed message is `xkv2`, the 1,120-byte encapsulation, then the AEAD 
 ```
 
 - The key's algorithm picks the format: an X25519 key seals xkv1 to X25519 keys, an X-Wing key
-  xkv2 to X-Wing keys, and mixing them is refused with `IncorrectKeyType`. `XKey::new` generates
-  X25519, as Go nkeys v0.5.1's `CreateCurveKeys` does; `new_with_algorithm` and `from_raw_seed`
-  take the algorithm, and `algorithm()` and `id()` report it.
+  xkv2 to X-Wing keys. A key that can seal and open refuses a peer key of the other algorithm
+  with `IncorrectKeyType`; as in Go, its `open` checks the message's length and version before
+  the sender, so it refuses a message of the other format with `InvalidPrefix` whatever the
+  sender. A public-only key refuses `seal` and `open` with `SignatureError` whatever the peer, as
+  Go's does. `XKey::new` generates X25519, as Go nkeys v0.5.1's `CreateCurveKeys` does;
+  `new_with_algorithm` and `from_raw_seed` take the algorithm, and `algorithm()` and `id()`
+  report it.
 - As in Go, `seal` refuses a recipient whose X25519 part gives an all-zero X25519 shared secret
   (`InvalidPeerKey`), and `open` refuses an encapsulation whose X25519 part does, which the X-Wing
   draft does not ask for. `XKey::from_public_key` checks the ML-KEM-768 part as Go does and takes
@@ -446,11 +455,14 @@ others. A sealed message is `xkv2`, the 1,120-byte encapsulation, then the AEAD 
   it opens but the sender's signature does not verify; Go returns one error for both.
 - `seal` draws the X-Wing randomness and the signature's randomness from the operating system.
   `seal_with_randomness` takes the 64 bytes of X-Wing randomness from the caller and signs with
-  ML-DSA's deterministic variant, for known-answer tests and wasm32-unknown-unknown. Never reuse
-  that randomness: from the same sender to the same recipient it repeats the AES-256-GCM key and
-  nonce, which reveals the XOR of the plaintexts, and any other sender who used it for the same
-  recipient can decrypt the message. The sender's signature still stops forged plaintexts. Go's
-  `SealWithRand` refuses caller randomness for xkv2.
+  ML-DSA's deterministic variant, for known-answer tests and wasm32-unknown-unknown. That
+  randomness must come from a cryptographically secure generator, stay secret and be used once:
+  anyone who knows it can open the message, since the encapsulation, and with it the key that
+  seals the message, follow from it and the two public keys. Used twice, from the same sender to
+  the same recipient, it repeats the AES-256-GCM key and nonce, which reveals the XOR of the
+  plaintexts, and any other sender who used it for the same recipient can decrypt the message.
+  The sender's signature still stops forged plaintexts. Go's `SealWithRand` refuses caller
+  randomness for xkv2.
 - The HPKE key schedule is written here, from RFC 9180, over hkdf and aes-gcm: xkv2 needs one
   suite in base mode and its primitives already come from RustCrypto crates, so an HPKE crate
   would add a dependency and another party to trust for a short key schedule. Unit tests run it on RFC 9180's test vector A.1.1 and on an X-Wing

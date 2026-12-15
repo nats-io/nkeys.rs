@@ -121,11 +121,11 @@
 //! `default-features = false` gives the Ed25519-only build, without libcrux-ml-dsa. In every
 //! build, with or without these features, the crate recognizes post-quantum key
 //! strings: [`is_post_quantum_key`] tells them apart, [`parse_key_file`] finds them, and
-//! [`parse_decorated_jwt`] never hands one out as a JWT. [`algorithm`] and [`prefix`] read the
-//! [`Algorithm`] and prefix byte of any key string from its header, as Go's `Algorithm` and
-//! `Prefix` do. A build without `pq` refuses a valid ML-DSA key in [`KeyPair::from_seed`] and
-//! [`KeyPair::from_public_key`] (and one without `xkeys-pq` an X-Wing key in `XKey::from_seed`
-//! and `XKey::from_public_key`) with
+//! [`parse_decorated_jwt`] never hands out a post-quantum seed or private key as a JWT.
+//! [`algorithm`] and [`prefix`] read the [`Algorithm`] and prefix byte of any key string from its
+//! header, as Go's `Algorithm` and `Prefix` do. A build without `pq` refuses a valid ML-DSA key in
+//! [`KeyPair::from_seed`] and [`KeyPair::from_public_key`] (and one without `xkeys-pq` an X-Wing
+//! key in `XKey::from_seed` and `XKey::from_public_key`) with
 //! [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), naming the feature, rather
 //! than as a malformed key.
 //!
@@ -407,6 +407,9 @@ impl KeyPair {
     /// (`X…`) with
     /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType), and an Ed25519 key that is
     /// small-order or not a curve point with [`VerifyError`](error::ErrorKind::VerifyError).
+    /// Unlike Go's `FromPublicKey`, which refuses only the small-order ones, it refuses an
+    /// Ed25519 key that is not a curve point; no signature verifies under such a key, in Go
+    /// either.
     ///
     /// With the `pq` feature, which any crate in the build can turn on, it also takes a full ML-DSA
     /// public key, such as `UPQ2…`. It refuses
@@ -559,7 +562,8 @@ impl TryFrom<u8> for KeyPairType {
 /// crate documentation); what is left must be the canonical encoding. An Ed25519 key that is
 /// small-order or not a curve point is refused with
 /// [`VerifyError`](error::ErrorKind::VerifyError); neither check applies to a curve (`X`) key,
-/// as in Go nkeys.
+/// as in Go nkeys. Unlike Go's `FromPublicKey`, which refuses only the small-order ones, it
+/// refuses an Ed25519 key that is not a curve point.
 ///
 /// A valid post-quantum key string, seed, public key, ID or private key, is refused with
 /// [`InvalidAlgorithm`](error::ErrorKind::InvalidAlgorithm) in every build, as Go's
@@ -818,6 +822,10 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
 /// post-quantum public key whose key material
 /// parses, as Go nkeys' `IsValidPublic*Key` do; a post-quantum ID is refused with
 /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType).
+///
+/// Unlike Go's `IsValidPublic*Key`, which refuse only the small-order ones, it refuses an
+/// Ed25519 key that is not a curve point, as the whole crate does; no signature verifies under
+/// such a key, in Go either.
 pub fn check_public_key(source: &str, expected: KeyPairType) -> Result<()> {
     #[cfg(feature = "pq")]
     if pqcodec::looks_like_pq_public_key_or_id(source) {
@@ -846,6 +854,9 @@ pub fn check_public_key(source: &str, expected: KeyPairType) -> Result<()> {
 /// Whether `source` is a valid encoded public key of any role, curve keys included. Go
 /// nkeys' `IsValidPublicKey`. With the `pq` feature, which any crate in the build can turn on,
 /// full post-quantum public keys count; IDs do not.
+///
+/// Unlike Go's, it refuses an Ed25519 key that is not a curve point, as [`check_public_key`]
+/// says.
 pub fn is_valid_public_key(source: &str) -> bool {
     #[cfg(feature = "pq")]
     if pqcodec::looks_like_pq_public_key_or_id(source) {
@@ -859,6 +870,9 @@ pub fn is_valid_public_key(source: &str) -> bool {
 /// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
 /// also accepts a full post-quantum public key of the role, 2,108 to 4,156 characters (see the
 /// crate documentation, "What `pq` widens").
+///
+/// Unlike Go's, it refuses an Ed25519 key that is not a curve point, as [`check_public_key`]
+/// says.
 pub fn is_valid_public_user_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::User).is_ok()
 }
@@ -869,6 +883,9 @@ pub fn is_valid_public_user_key(source: &str) -> bool {
 /// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
 /// also accepts a full post-quantum public key of the role, 2,108 to 4,156 characters (see the
 /// crate documentation, "What `pq` widens").
+///
+/// Unlike Go's, it refuses an Ed25519 key that is not a curve point, as [`check_public_key`]
+/// says.
 pub fn is_valid_public_account_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::Account).is_ok()
 }
@@ -878,6 +895,9 @@ pub fn is_valid_public_account_key(source: &str) -> bool {
 /// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
 /// also accepts a full post-quantum public key of the role, 2,108 to 4,156 characters (see the
 /// crate documentation, "What `pq` widens").
+///
+/// Unlike Go's, it refuses an Ed25519 key that is not a curve point, as [`check_public_key`]
+/// says.
 pub fn is_valid_public_server_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::Server).is_ok()
 }
@@ -888,6 +908,9 @@ pub fn is_valid_public_server_key(source: &str) -> bool {
 /// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
 /// also accepts a full post-quantum public key of the role, 2,108 to 4,156 characters (see the
 /// crate documentation, "What `pq` widens").
+///
+/// Unlike Go's, it refuses an Ed25519 key that is not a curve point, as [`check_public_key`]
+/// says.
 pub fn is_valid_public_cluster_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::Cluster).is_ok()
 }
@@ -898,6 +921,9 @@ pub fn is_valid_public_cluster_key(source: &str) -> bool {
 /// With the `pq` feature, which any crate in the build can turn on (Cargo unifies features), it
 /// also accepts a full post-quantum public key of the role, 2,108 to 4,156 characters (see the
 /// crate documentation, "What `pq` widens").
+///
+/// Unlike Go's, it refuses an Ed25519 key that is not a curve point, as [`check_public_key`]
+/// says.
 pub fn is_valid_public_operator_key(source: &str) -> bool {
     check_public_key(source, KeyPairType::Operator).is_ok()
 }

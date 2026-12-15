@@ -503,18 +503,9 @@ fn open_refusals() {
     let good = unhex(GO_SEALS[0].sealed);
     assert_eq!(receiver.open(&good, &sender).unwrap(), b"");
 
-    // 28 bytes or fewer cannot hold the version and the nonce.
-    for len in [0usize, 1, 4, 27, 28] {
-        let input = &good[..len.min(good.len())];
-        refused(
-            receiver.open(input, &sender),
-            "",
-            ErrorKind::InvalidPayload,
-            &format!("expected more than 28 bytes, got {len} bytes"),
-        );
-    }
-    // 29 to 43 bytes hold no whole tag.
-    for len in [29usize, 30, 43] {
+    // In Go nkeys v0.5.1's order: fewer than 4 bytes cannot hold the version, a wrong version is
+    // refused at any length from 4 bytes on, and 4 to 43 bytes of xkv1 hold no whole tag.
+    for len in [0usize, 1, 3, 4, 27, 28, 29, 30, 43] {
         refused(
             receiver.open(&good[..len], &sender),
             "",
@@ -524,16 +515,17 @@ fn open_refusals() {
             ),
         );
     }
-    // A wrong version.
     for version in [&b"xkv2"[..], b"XKV1", b"xkv0", b"\0\0\0\0"] {
-        let mut input = good.clone();
-        input[..4].copy_from_slice(version);
-        refused(
-            receiver.open(&input, &sender),
-            "",
-            ErrorKind::InvalidPrefix,
-            "expected xkv1",
-        );
+        for len in [4usize, 28, 29, 43, good.len()] {
+            let mut input = good[..len].to_vec();
+            input[..4].copy_from_slice(version);
+            refused(
+                receiver.open(&input, &sender),
+                "",
+                ErrorKind::InvalidPrefix,
+                "expected xkv1",
+            );
+        }
     }
     // Any changed byte of the nonce, the tag or the ciphertext.
     let longer = unhex(GO_SEALS[2].sealed);
@@ -734,8 +726,9 @@ fn low_order_peers_decode_but_seal_and_open_refuse_them() {
     }
 }
 
-/// `open` checks the length and the version before the peer, as Go's PR 101 does: a low-order
-/// sender with a payload too short, or with a wrong version, gets the payload error.
+/// `open` checks the length and the version before the peer, as Go nkeys v0.5.1 does, and in
+/// its order: a low-order sender with a payload too short, or with a wrong version, gets the
+/// payload error.
 #[test]
 fn open_checks_the_payload_before_the_peer() {
     let receiver = go_key(2);
@@ -744,10 +737,11 @@ fn open_checks_the_payload_before_the_peer() {
     wrong_version.extend_from_slice(&[0; 24 + 17]);
     for (input, kind, says) in [
         (
-            vec![0u8; 28],
+            b"xkv".to_vec(),
             ErrorKind::InvalidPayload,
-            "expected more than 28 bytes",
+            "expected at least 44 bytes",
         ),
+        (vec![0u8; 28], ErrorKind::InvalidPrefix, "expected xkv1"),
         (wrong_version, ErrorKind::InvalidPrefix, "expected xkv1"),
         (
             [&b"xkv1"[..], &[0; 39]].concat(),
@@ -771,6 +765,17 @@ fn open_checks_the_payload_before_the_peer() {
         ErrorKind::InvalidPeerKey,
         "the recipient key gives an all-zero X25519 shared secret",
     );
+}
+
+/// An xkv1 box authenticates the pair of keys, not the direction: a message R sealed to S opens
+/// at R as if S had sealed it, as in Go nkeys v0.5.1 (`XKey::open`'s documentation says so).
+#[test]
+fn xkv1_boxes_reflect() {
+    let r = XKey::new_from_raw([0x11; 32]);
+    let s = XKey::new_from_raw([0x22; 32]);
+    let s_public = XKey::from_public_key(&s.public_key()).unwrap();
+    let sealed = r.seal_with_nonce(b"reflected", &s_public, [7; 24]).unwrap();
+    assert_eq!(r.open(&sealed, &s_public).unwrap(), b"reflected");
 }
 
 /// No key made from a seed is refused as a peer: its shared secret with a seed-made key is never

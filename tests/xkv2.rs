@@ -243,6 +243,19 @@ fn low_order_x25519_parts_are_refused() {
     );
 }
 
+/// Unlike an xkv1 box, an xkv2 message does not reflect: a message R sealed to S does not open
+/// at R with S as the sender.
+#[test]
+fn xkv2_messages_do_not_reflect() {
+    let (r, s) = (xwing(0x33), xwing(0x44));
+    let sealed = r.seal(b"not reflected", &public_of(&s)).unwrap();
+    assert_eq!(s.open(&sealed, &public_of(&r)).unwrap(), b"not reflected");
+    assert_eq!(
+        r.open(&sealed, &public_of(&s)).unwrap_err().kind(),
+        ErrorKind::InvalidPayload
+    );
+}
+
 #[test]
 fn algorithms_do_not_mix() {
     let pq = xwing(9);
@@ -259,16 +272,27 @@ fn algorithms_do_not_mix() {
     );
     let v1 = classic.seal(b"x", &classic).unwrap();
     assert_eq!(
-        pq.open(&v1, &classic).unwrap_err().kind(),
-        ErrorKind::IncorrectKeyType
-    );
-    assert_eq!(
         classic.open(&v1, &pq).unwrap_err().kind(),
         ErrorKind::IncorrectKeyType
     );
+    // As in Go nkeys v0.5.1, a sender of the other algorithm is refused only after the length
+    // and the version: an X-Wing key refuses a short input or an xkv1 message from an X25519
+    // sender as it refuses them from any sender.
+    let v2 = pq.seal(b"x", &pq).unwrap();
+    assert_eq!(
+        pq.open(&v2, &classic).unwrap_err().kind(),
+        ErrorKind::IncorrectKeyType
+    );
+    for (input, kind) in [
+        (&v2[..3], ErrorKind::InvalidPayload),
+        (&v2[..3559], ErrorKind::InvalidPayload),
+        (&v1[..], ErrorKind::InvalidPrefix),
+    ] {
+        assert_eq!(pq.open(input, &classic).unwrap_err().kind(), kind);
+        assert_eq!(pq.open(input, &pq).unwrap_err().kind(), kind);
+    }
     // An xkv2 message is not an xkv1 one, and the reverse; as in Go, the version is checked
     // before the sender.
-    let v2 = pq.seal(b"x", &pq).unwrap();
     assert_eq!(
         classic.open(&v2, &classic).unwrap_err().kind(),
         ErrorKind::InvalidPrefix
@@ -362,6 +386,30 @@ fn constructors_and_refusals() {
             .kind(),
         ErrorKind::SignatureError
     );
+    // Whatever the peer and the input, as Go's public-only key refuses `Seal` and `Open`
+    // (`ErrCannotSeal`, `ErrCannotOpen`) before it reads them: an X25519 peer, which a full
+    // X-Wing key refuses with `IncorrectKeyType`, does not change the error.
+    let classic = XKey::from_public_key(&XKey::new_from_raw([9; 32]).public_key()).unwrap();
+    for e in [
+        public.seal(b"x", &classic).unwrap_err(),
+        public
+            .seal_with_randomness(b"x", &classic, &[7; 64])
+            .unwrap_err(),
+        public.open(b"", &classic).unwrap_err(),
+        public
+            .open(&generated.seal(b"x", &generated).unwrap(), &classic)
+            .unwrap_err(),
+    ] {
+        assert_eq!(e.kind(), ErrorKind::SignatureError, "{e}");
+    }
+    for e in [
+        generated.seal(b"x", &classic).unwrap_err(),
+        generated
+            .seal_with_randomness(b"x", &classic, &[7; 64])
+            .unwrap_err(),
+    ] {
+        assert_eq!(e.kind(), ErrorKind::IncorrectKeyType, "{e}");
+    }
 
     // An X-Wing public key whose ML-KEM part fails the modulus check is refused.
     let mut bad = decode_key(&generated.public_key())

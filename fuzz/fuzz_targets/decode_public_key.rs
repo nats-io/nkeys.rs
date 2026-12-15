@@ -16,7 +16,15 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use nats_nkeys::{KeyPair, KeyPairType, XKey};
+use nats_nkeys::{Algorithm, KeyKind, KeyPair, KeyPairType, XKey};
+
+fn other_role(role: &KeyPairType) -> KeyPairType {
+    if *role == KeyPairType::User {
+        KeyPairType::Account
+    } else {
+        KeyPairType::User
+    }
+}
 
 fuzz_target!(|data: &[u8]| {
     let Ok(s) = std::str::from_utf8(data) else {
@@ -30,28 +38,42 @@ fuzz_target!(|data: &[u8]| {
         decoded.as_ref().ok(),
         nats_nkeys::from_public_key(t).as_ref().ok()
     );
+    // A key a constructor accepts is one `decode_key` reads as a public key of the same role and
+    // algorithm. `from_public_key` takes it only if it is a 32-byte (Ed25519 or X25519) key: it
+    // refuses a post-quantum one, as Go's classical-only `Decode` does.
+    let key_of = |role: KeyPairType, alg: Algorithm| {
+        let d = nats_nkeys::decode_key(s).unwrap();
+        assert_eq!(d.kind(), KeyKind::PublicKey);
+        assert_eq!(d.role(), Some(role));
+        assert_eq!(d.algorithm(), alg);
+        assert_eq!(decoded.is_ok(), !alg.is_post_quantum());
+        assert_eq!(nats_nkeys::is_post_quantum_key(s), alg.is_post_quantum());
+    };
     if let Ok(kp) = KeyPair::from_public_key(s) {
         assert_eq!(kp.public_key(), t);
-        assert!(decoded.is_ok());
         assert_ne!(kp.key_pair_type(), KeyPairType::Curve);
+        key_of(kp.key_pair_type(), kp.algorithm());
     }
     if let Ok(x) = XKey::from_public_key(s) {
         assert_eq!(x.public_key(), t);
-        assert!(decoded.is_ok());
+        key_of(x.key_pair_type(), x.algorithm());
     }
     if t != s {
         assert!(!nats_nkeys::is_valid_public_key(s));
     }
-    // A decoded key's role is the one the typed check accepts, and no other.
+    // A decoded key's role is the one the typed check accepts, and no other. A post-quantum
+    // public key, which `from_public_key` refuses, is refused by the typed check of any other
+    // role (its own role's check also checks the key material); any other string by every check.
+    let pq_public = nats_nkeys::decode_key(t)
+        .ok()
+        .filter(|d| d.kind() == KeyKind::PublicKey && d.algorithm().is_post_quantum());
     if let Ok((prefix, _)) = decoded {
         let role = KeyPairType::try_from(prefix).unwrap();
         assert!(nats_nkeys::check_public_key(t, role.clone()).is_ok());
-        let other = if role == KeyPairType::User {
-            KeyPairType::Account
-        } else {
-            KeyPairType::User
-        };
-        assert!(nats_nkeys::check_public_key(t, other).is_err());
+        assert!(nats_nkeys::check_public_key(t, other_role(&role)).is_err());
+    } else if let Some(d) = pq_public {
+        let role = d.role().unwrap();
+        assert!(nats_nkeys::check_public_key(t, other_role(&role)).is_err());
     } else {
         assert!(!nats_nkeys::is_valid_public_user_key(s));
         assert!(!nats_nkeys::is_valid_public_curve_key(s));
