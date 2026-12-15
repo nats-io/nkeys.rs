@@ -45,8 +45,9 @@ use crate::{MAX_CONTEXT_LENGTH, Result, err};
 /// A key pair built from a seed, or generated, can sign; one built from a public key can only
 /// verify. It owns the seed, in a buffer wiped when the key pair, or any clone of it, is
 /// dropped, and libcrux's expanded signing key, in a heap buffer wiped the same way. Moves,
-/// construction and each signature leave unwiped copies on the stack (the README's section on
-/// secrets lists them). `Debug` shows only the role and the algorithm.
+/// construction and each signature leave unwiped copies on the stack
+/// ([`docs/secrets.md`](https://github.com/nats-io/nkeys.rs/blob/main/docs/secrets.md) lists them).
+/// `Debug` shows only the role and the algorithm.
 #[derive(Clone)]
 pub struct KeyPair {
     kp_type: KeyPairType,

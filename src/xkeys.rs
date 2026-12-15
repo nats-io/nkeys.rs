@@ -50,8 +50,9 @@ const TAG_LENGTH: usize = 16;
 /// An `XKey` never holds an Ed25519 key: `from_seed` takes only an `SX` seed and
 /// `from_public_key` only an `X` key. The key owns one copy of the seed, in a buffer wiped when
 /// the key, or any clone of it, is dropped; moves, construction and each seal or open leave
-/// unwiped copies on the stack (the README's section on secrets lists them). `Debug` shows
-/// nothing of the key.
+/// unwiped copies on the stack
+/// ([`docs/secrets.md`](https://github.com/nats-io/nkeys.rs/blob/main/docs/secrets.md) lists them).
+/// `Debug` shows nothing of the key.
 ///
 /// With the `xkeys-pq` feature it also holds an X-Wing curve key, whose seed starts `SXPQW` and
 /// public key `XPQW`, and seals and opens in the xkv2 format of Go nkeys v0.5. The algorithm of

@@ -43,8 +43,9 @@ pub const SIGNATURE_LENGTH: usize = 64;
 /// ed25519-dalek's signing key, wiped when the key pair, or any clone of it, is dropped. With
 /// the `aws-lc` or `fips` feature it owns two: its own, wiped on drop, which [`seed`](Self::seed)
 /// encodes, and AWS-LC's, inside AWS-LC's key object, which clones share and AWS-LC wipes when
-/// it frees the object. Moves and construction can leave unwiped copies on the stack (the
-/// README's section on secrets lists them). `Debug` shows only the role.
+/// it frees the object. Moves and construction can leave unwiped copies on the stack
+/// ([`docs/secrets.md`](https://github.com/nats-io/nkeys.rs/blob/main/docs/secrets.md) lists them).
+/// `Debug` shows only the role.
 #[derive(Clone)]
 pub struct KeyPair {
     kp_type: KeyPairType,
