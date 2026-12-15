@@ -122,7 +122,7 @@ xkeys = ["dep:crypto_box", "dep:curve25519-dalek-4", "dep:subtle"]
 # Sign and verify Ed25519 with aws-lc-rs on its default build, AWS-LC, rather than ed25519-dalek.
 aws-lc = ["dep:aws-lc-rs", "aws-lc-rs/aws-lc-sys"]
 # Sign and verify Ed25519 with aws-lc-rs on its FIPS build, aws-lc-fips-sys: AWS-LC's FIPS code
-# line in FIPS mode, not by itself the validated module (see the README). Needs CMake, Perl and Go
+# line in FIPS mode, not by itself the validated module (see docs/fips.md). Needs CMake, Perl and Go
 # to build, on Windows also Ninja and libclang, and on Windows x86_64 also NASM. With both
 # features on, aws-lc-rs uses the FIPS build.
 fips = ["dep:aws-lc-rs", "aws-lc-rs/fips"]

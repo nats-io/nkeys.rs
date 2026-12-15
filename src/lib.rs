@@ -177,7 +177,8 @@
 //!
 //! Ed25519 is signed and verified with ed25519-dalek by default. The `aws-lc` feature signs and
 //! verifies with aws-lc-rs on AWS-LC's default build instead, and `fips` with AWS-LC's FIPS
-//! code line in FIPS mode, which is not by itself a validated module; the README says what the
+//! code line in FIPS mode, which is not by itself a validated module;
+//! [`docs/fips.md`](https://github.com/nats-io/nkeys.rs/blob/main/docs/fips.md) says what the
 //! FIPS certificates cover. ML-DSA, with `pq`, always uses libcrux, outside AWS-LC and its FIPS
 //! code line. Exactly one library signs and verifies Ed25519 in a build, and the two give
 //! the same signatures and the same verdicts: key parsing and the check of a signature's `S` are
