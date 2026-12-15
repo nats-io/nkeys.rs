@@ -42,7 +42,7 @@
 //! The parsers take text. A file that is not UTF-8, such as one with a Latin-1 comment line, is
 //! the caller's to convert; [`read_key_file`] reads its file as bytes and skips such lines.
 
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::codec;
 use crate::error::Error;
@@ -56,51 +56,71 @@ use crate::{KeyPair, KeyPairType, Result, err};
 /// Go's two parsers differ in one place: Go's jwt package also takes a closing line that ends
 /// the input with no line ending, Go nkeys does not. `closing_at_end` chooses the jwt package's
 /// reading.
-fn go_blocks(contents: &str, closing_at_end: bool) -> Vec<&str> {
-    let lines: Vec<&str> = contents.split('\n').collect();
-    let mut values = Vec::new();
-    let mut i = 0;
-    // The opening line and the value each need a line ending after them, so line i + 2 exists.
-    while i + 2 < lines.len() {
-        let value = strip_cr(lines[i + 1]);
-        let closing = if i + 3 < lines.len() {
-            Some(strip_cr(lines[i + 2]))
-        } else if closing_at_end && !lines[i + 2].ends_with('\r') {
-            Some(lines[i + 2])
+fn go_blocks(contents: &str, closing_at_end: bool) -> impl Iterator<Item = &str> {
+    // The opening line and the value have a line ending after them, as a line follows each.
+    let lines = ended_lines(contents);
+    blocks(lines, move |(opening, _), (value, _), (closing, ended)| {
+        let closing = if ended {
+            strip_cr(closing)
+        } else if closing_at_end && !closing.ends_with('\r') {
+            closing
         } else {
-            None
+            return None;
         };
-        let block = is_opening_line(strip_cr(lines[i]))
+        let value = strip_cr(value);
+        let block = is_opening_line(strip_cr(opening))
             && is_decorated_value(value)
-            && closing.is_some_and(is_closing_line);
-        if block {
-            values.push(value);
-            i += 3;
-        } else {
-            i += 1;
-        }
-    }
-    values
+            && is_closing_line(closing);
+        block.then_some(value)
+    })
 }
 
 /// The values of the decorated blocks of `contents` with every line trimmed first, for files
-/// whose whitespace breaks Go's reading.
-fn trimmed_blocks(contents: &str) -> Vec<&str> {
-    let lines: Vec<&str> = contents.split('\n').map(str::trim).collect();
-    let mut values = Vec::new();
-    let mut i = 0;
-    while i + 2 < lines.len() {
-        let block = is_opening_line(lines[i])
-            && is_decorated_value(lines[i + 1])
-            && is_opening_line(lines[i + 2]);
-        if block {
-            values.push(lines[i + 1]);
-            i += 3;
-        } else {
-            i += 1;
+/// whose whitespace breaks Go's reading. A block is one of Go's, opening line, value and closing
+/// line, once the lines are trimmed: a line such as `x---END---` opens a block but does not close
+/// one.
+fn trimmed_blocks(contents: &str) -> impl Iterator<Item = &str> {
+    let lines = contents.split('\n').map(str::trim);
+    blocks(lines, |opening, value, closing| {
+        let block =
+            is_opening_line(opening) && is_decorated_value(value) && is_closing_line(closing);
+        block.then_some(value)
+    })
+}
+
+/// The lines of `contents`, split at LF as `str::split` splits them, each with whether a line
+/// ending follows it: every line does but the last.
+fn ended_lines(contents: &str) -> impl Iterator<Item = (&str, bool)> {
+    let mut lines = contents.split('\n').peekable();
+    core::iter::from_fn(move || {
+        let line = lines.next()?;
+        Some((line, lines.peek().is_some()))
+    })
+}
+
+/// The values of the blocks in `lines`, found one at a time, with no more than three lines held:
+/// `block` gives the value of three lines in a row that are a block, opening line, value and
+/// closing line, or `None`. Each block found is skipped whole, and the search goes on after it;
+/// otherwise it goes on from the next line.
+fn blocks<'a, L: Copy>(
+    mut lines: impl Iterator<Item = L>,
+    block: impl Fn(L, L, L) -> Option<&'a str>,
+) -> impl Iterator<Item = &'a str> {
+    // The first two lines of the next three, once a search from them has failed.
+    let mut held: Option<(L, L)> = None;
+    core::iter::from_fn(move || {
+        loop {
+            let (first, second) = match held.take() {
+                Some(two) => two,
+                None => (lines.next()?, lines.next()?),
+            };
+            let third = lines.next()?;
+            if let Some(value) = block(first, second, third) {
+                return Some(value);
+            }
+            held = Some((second, third));
         }
-    }
-    values
+    })
 }
 
 fn strip_cr(line: &str) -> &str {
@@ -145,16 +165,186 @@ fn is_pq_seed(value: &str) -> bool {
             .is_ok_and(|d| d.kind == crate::pqcodec::KeyKind::Seed)
 }
 
-/// Whether `value` is an nkey seed in any format this crate knows, whatever its features: what
-/// a credentials file's JWT must never be.
+/// Whether `value` is an nkey seed in any format this crate knows, whatever its features.
 fn is_seed(value: &str) -> bool {
     is_classical_seed(value) || is_pq_seed(value)
 }
 
-/// A value that can be handed out as a JWT: a single decorated-value token that is not a seed,
-/// and has no line that is one. Post-quantum seeds count in every build.
+/// The fewest bytes a private key string decodes to, CRC aside: the prefix byte and the 32 bytes
+/// of an X25519 private key. Every other private key decodes to more.
+const MIN_PRIVATE_KEY_LEN: usize = 33;
+
+/// Whether `value` is a seed or a private key in any spelling: read with ASCII letter case
+/// ignored and every `=` dropped, it is a string that some Go nkeys version from v0.1.3 to v0.5.1
+/// takes for a seed of at least 32 bytes or a private key of at least 32 bytes once its base32 is
+/// read as v0.4.18 and earlier read it, the most lenient: the unused low bits of the last
+/// character are ignored, and so is a last group of one, three or six characters. A seed is a
+/// classical seed as `DecodeSeed` up to v0.4.18 takes it (a valid role in the low bits of the
+/// first byte and the high five of the second, and at least the 32 bytes of the seed: before
+/// v0.4.16 more bytes may follow) or a post-quantum seed as v0.5 takes it; a private key is any
+/// string with the private-key prefix and a matching CRC, as `Decode` up to v0.4.18 takes it, of
+/// at least [`MIN_PRIVATE_KEY_LEN`] bytes. What a credentials file's JWT must never be.
+fn is_secret(value: &str) -> bool {
+    let mut symbols = value
+        .bytes()
+        .filter(|&b| b != b'=')
+        .map(|b| b.to_ascii_uppercase());
+    // The first character holds the top five bits of the prefix byte: `S` for a seed, `P` for a
+    // private key.
+    let first = symbols.next();
+    if !matches!(first, Some(b'S' | b'P')) {
+        return false;
+    }
+    let mut decoded = GoDecoder::new();
+    for c in first.into_iter().chain(symbols) {
+        let Some(symbol) = base32_symbol(c) else {
+            return false;
+        };
+        decoded.push(symbol);
+    }
+    decoded.finish();
+    if !decoded.crc_matches() {
+        return false;
+    }
+    // The bytes before the CRC.
+    let len = decoded.len - 2;
+    let head = &decoded.head;
+    if first == Some(b'P') {
+        return len >= MIN_PRIVATE_KEY_LEN;
+    }
+    // Go nkeys' `DecodeSeed` before v0.5: the role is in the low three bits of the first byte and
+    // the high five of the second, and the low three bits of the second are not read. Before
+    // v0.4.16 the seed can be followed by more bytes, which signing ignores.
+    let classical =
+        len >= 34 && codec::role_of_prefix_byte(((head[0] & 7) << 5) | (head[1] >> 3)).is_some();
+    // A post-quantum seed, as Go nkeys v0.5 decodes it, from its canonical spelling.
+    let post_quantum = len == 36 && {
+        let mut canonical = Zeroizing::new([0u8; 61]);
+        codec::b32_encode(&head[..38], &mut canonical[..]);
+        core::str::from_utf8(&canonical[..]).is_ok_and(is_pq_seed)
+    };
+    classical || post_quantum
+}
+
+/// The value of a base32 character, upper case.
+fn base32_symbol(c: u8) -> Option<u8> {
+    match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'2'..=b'7' => Some(c - b'2' + 26),
+        _ => None,
+    }
+}
+
+/// Go's base32 decoding without padding, as Go nkeys v0.4 uses it, one character at a time: each
+/// group of eight characters gives five bytes, and a last group of two, four, five or seven
+/// characters gives one, two, three or four. The unused low bits of the last character are
+/// ignored, and so is a last group of one, three or six characters. Only the count of the bytes,
+/// the first 38 of them, the last two and the CRC-16 of those before are kept, and wiped when
+/// dropped.
+struct GoDecoder {
+    /// The characters of the group being read, as base32 values.
+    group: [u8; 8],
+    in_group: usize,
+    /// How many bytes have been decoded.
+    len: usize,
+    /// The first bytes decoded, as many as a post-quantum seed has with its CRC.
+    head: [u8; 38],
+    /// The last two bytes decoded: the CRC once the input is read.
+    last: [u8; 2],
+    /// The CRC-16 of the bytes decoded before the last two.
+    crc: u16,
+}
+
+impl GoDecoder {
+    fn new() -> GoDecoder {
+        GoDecoder {
+            group: [0; 8],
+            in_group: 0,
+            len: 0,
+            head: [0; 38],
+            last: [0; 2],
+            crc: 0,
+        }
+    }
+
+    fn push(&mut self, symbol: u8) {
+        self.group[self.in_group] = symbol;
+        self.in_group += 1;
+        if self.in_group == 8 {
+            self.flush(5);
+        }
+    }
+
+    fn finish(&mut self) {
+        let bytes = match self.in_group {
+            2 => 1,
+            4 => 2,
+            5 => 3,
+            7 => 4,
+            _ => 0,
+        };
+        self.flush(bytes);
+    }
+
+    /// Decodes the first `bytes` bytes of the group, the characters not read counting as zero.
+    fn flush(&mut self, bytes: usize) {
+        let mut bits = self
+            .group
+            .iter()
+            .fold(0u64, |acc, &symbol| (acc << 5) | u64::from(symbol));
+        for i in 0..bytes {
+            self.push_byte((bits >> (32 - 8 * i)) as u8);
+        }
+        bits.zeroize();
+        self.group.zeroize();
+        self.in_group = 0;
+    }
+
+    fn push_byte(&mut self, byte: u8) {
+        if let Some(slot) = self.head.get_mut(self.len) {
+            *slot = byte;
+        }
+        if self.len >= 2 {
+            self.crc = crc16_update(self.crc, self.last[0]);
+        }
+        self.last = [self.last[1], byte];
+        self.len += 1;
+    }
+
+    /// Whether there are at least four bytes, as Go requires, and the last two are the
+    /// little-endian CRC-16 of the bytes before them.
+    fn crc_matches(&self) -> bool {
+        self.len >= 4 && self.crc == u16::from_le_bytes(self.last)
+    }
+}
+
+impl Drop for GoDecoder {
+    fn drop(&mut self) {
+        self.group.zeroize();
+        self.head.zeroize();
+        self.last.zeroize();
+        self.crc.zeroize();
+    }
+}
+
+/// [`codec::crc16`], the CRC-16/XMODEM of the nkeys format, one byte at a time.
+fn crc16_update(mut crc: u16, byte: u8) -> u16 {
+    crc ^= u16::from(byte) << 8;
+    for _ in 0..8 {
+        crc = if crc & 0x8000 != 0 {
+            (crc << 1) ^ 0x1021
+        } else {
+            crc << 1
+        };
+    }
+    crc
+}
+
+/// A value that can be handed out as a JWT: a single decorated-value token that is not a seed
+/// or a private key in any spelling, and has no line that is one. Post-quantum keys count in
+/// every build.
 fn is_usable_jwt(value: &str) -> bool {
-    is_decorated_value(value) && !value.split('\n').any(|line| is_seed(line.trim()))
+    is_decorated_value(value) && !value.split('\n').any(|line| is_secret(line.trim()))
 }
 
 /// The user JWT of a credentials file.
@@ -163,16 +353,26 @@ fn is_usable_jwt(value: &str) -> bool {
 /// nats.go uses) and Go's jwt package differ only on a closing line that ends the file with no
 /// line ending; this returns Go nkeys' JWT wherever that is usable, otherwise the jwt package's.
 /// If neither is a usable JWT (a seed, or no block at all, as when whitespace around the lines
-/// hides the blocks from Go), it is the first block of the file read with its lines trimmed. A file with no block in either reading is taken to be
-/// the JWT itself, trimmed, as in Go, but only if it is a single token of the characters of a
-/// JWT.
+/// hides the blocks from Go), it is the first block of the file read with its lines trimmed. A
+/// file with no block in either reading is taken to be the JWT itself, trimmed, as in Go, but
+/// only if it is a single token of the characters of a JWT.
 ///
-/// Never returns a seed, nor text that holds one; a post-quantum seed counts in every build,
-/// with or without the `pq` feature. A file where no reading gives a usable JWT is
-/// refused with [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload): a file whose first
-/// block is a seed in every reading (a file with no JWT, or with its seed first), and a file
-/// with no block that is not a single JWT-like token (a key file, or a file with a seed line in
-/// it). The JWT is not checked further.
+/// Never returns a seed or a private key (`P…`) of any algorithm: no string that Go nkeys, from
+/// v0.1.3 to v0.5.1, loads as a seed of at least 32 bytes or decodes as a private key of at least
+/// 32 bytes, nor such a string in lower or mixed case, with `=` signs added (such as base32
+/// padding), or with other bits in the unused low bits of its last character. Go nkeys v0.4.18
+/// and earlier (nats.go v1.56 and the NATS CLI v0.5 build with v0.4.16) decode leniently: they
+/// ignore a last group of one, three or six base32 characters and the low bits of a seed's
+/// second byte, take a private-key string of any length and, before v0.4.16, a seed followed by
+/// more bytes, signing with its first 32. Each of these counts, a seed or a private-key string
+/// once it holds 32 bytes after its header, as every seed and private key does. Post-quantum keys
+/// count in every build, with or without the `pq` feature.
+///
+/// A file where no reading gives a usable JWT is refused with
+/// [`InvalidPayload`](crate::error::ErrorKind::InvalidPayload): a file whose first block is such
+/// a key in every reading (a file with no JWT, or with its seed first), and a file with no block
+/// that is not a single JWT-like token (a key file, or a file with a seed line in it). The JWT is
+/// not checked further.
 ///
 /// ```
 /// let creds = "-----BEGIN NATS USER JWT-----\neyJ0eXAi.eyJqdGki.c_XQT04w\n------END NATS USER JWT------\n";
@@ -184,9 +384,9 @@ pub fn parse_decorated_jwt(contents: &str) -> Result<&str> {
     // file with no block, the whole file. The first usable JWT is the answer, so it is Go nkeys'
     // wherever that is usable, and otherwise the jwt package's wherever that is.
     let first_blocks = [
-        go_blocks(contents, false).first().copied(),
-        go_blocks(contents, true).first().copied(),
-        trimmed_blocks(contents).first().copied(),
+        go_blocks(contents, false).next(),
+        go_blocks(contents, true).next(),
+        trimmed_blocks(contents).next(),
         Some(contents.trim()),
     ];
     let candidates = first_blocks.into_iter().flatten();
@@ -197,8 +397,8 @@ pub fn parse_decorated_jwt(contents: &str) -> Result<&str> {
         }
         first.get_or_insert(candidate);
     }
-    let reason = if first.is_some_and(is_seed) {
-        "the credentials file holds an nkey seed where its user JWT should be"
+    let reason = if first.is_some_and(is_secret) {
+        "the credentials file holds an nkey seed or private key where its user JWT should be"
     } else {
         "no user JWT found: the file has no decorated block holding a JWT and is not a single JWT"
     };
@@ -266,9 +466,9 @@ fn parse_seed(contents: &str, wanted: impl Fn(&KeyPair) -> bool) -> Result<KeyPa
     // package, then the trimmed reading. The first usable seed is the answer, so it is Go nkeys'
     // wherever that is usable, and otherwise the jwt package's wherever that is.
     let candidates = [
-        seed_candidate(&go_blocks(contents, false), seed_line),
-        seed_candidate(&go_blocks(contents, true), seed_line),
-        seed_candidate(&trimmed_blocks(contents), seed_line),
+        seed_candidate(go_blocks(contents, false), seed_line),
+        seed_candidate(go_blocks(contents, true), seed_line),
+        seed_candidate(trimmed_blocks(contents), seed_line),
     ];
     let mut first_error = None;
     for candidate in candidates.into_iter().flatten() {
@@ -298,12 +498,11 @@ fn parse_seed(contents: &str, wanted: impl Fn(&KeyPair) -> bool) -> Result<KeyPa
 
 /// A reading's seed candidate: its second block, or, with fewer than two blocks, the first line
 /// that starts with SO, SA or SU.
-fn seed_candidate<'a>(blocks: &[&'a str], seed_line: Option<&'a str>) -> Option<&'a str> {
-    if blocks.len() > 1 {
-        Some(blocks[1])
-    } else {
-        seed_line
-    }
+fn seed_candidate<'a>(
+    mut blocks: impl Iterator<Item = &'a str>,
+    seed_line: Option<&'a str>,
+) -> Option<&'a str> {
+    blocks.nth(1).or(seed_line)
 }
 
 fn starts_with_seed_prefix(line: &str) -> bool {
@@ -396,10 +595,13 @@ pub fn read_key_file(path: impl AsRef<std::path::Path>) -> std::io::Result<crate
         .ok()
         .and_then(|m| usize::try_from(m.len()).ok())
         .unwrap_or(0);
-    let mut buf = Zeroizing::new(Vec::with_capacity(hint.clamp(64, KEY_FILE_LIMIT) + 1));
+    // The first `len` bytes of `buf` are the file read so far, and the rest is zeros for the next
+    // read to fill: each buffer is zeroed once, when it is made, rather than before every read.
+    let mut buf = Zeroizing::new(vec![0u8; hint.clamp(64, KEY_FILE_LIMIT) + 1]);
+    let mut len = 0;
     loop {
-        if buf.len() == buf.capacity() {
-            if buf.len() > KEY_FILE_LIMIT {
+        if len == buf.len() {
+            if len > KEY_FILE_LIMIT {
                 return Err(invalid(err!(
                     InvalidPayload,
                     "the key file is larger than 1 MiB"
@@ -407,30 +609,24 @@ pub fn read_key_file(path: impl AsRef<std::path::Path>) -> std::io::Result<crate
             }
             // Grow into a new buffer and let the old one be wiped as it drops, rather than let
             // the allocator move the contents and free the old copy unwiped.
-            let mut bigger = Zeroizing::new(Vec::with_capacity(buf.capacity() * 2));
-            bigger.extend_from_slice(&buf);
+            let mut bigger = Zeroizing::new(vec![0u8; buf.len() * 2]);
+            bigger[..len].copy_from_slice(&buf[..len]);
             buf = bigger;
         }
-        let start = buf.len();
-        let end = buf.capacity();
-        buf.resize(end, 0);
-        match file.read(&mut buf[start..]) {
-            Ok(0) => {
-                buf.truncate(start);
-                break;
-            }
-            Ok(n) => buf.truncate(start + n),
-            Err(e) if e.kind() == ErrorKind::Interrupted => buf.truncate(start),
+        match file.read(&mut buf[len..]) {
+            Ok(0) => break,
+            Ok(n) => len += n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
         }
     }
-    if buf.len() > KEY_FILE_LIMIT {
+    if len > KEY_FILE_LIMIT {
         return Err(invalid(err!(
             InvalidPayload,
             "the key file is larger than 1 MiB"
         )));
     }
-    let key = buf
+    let key = buf[..len]
         .split(|&b| b == b'\n')
         .filter_map(|line| core::str::from_utf8(line).ok())
         .map(str::trim)

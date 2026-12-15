@@ -32,9 +32,16 @@ All notable changes to nats-nkeys are recorded here.
   for which the all-zero check of RFC 7748 section 6.1 fails, with `ErrorKind::InvalidPeerKey`, as
   Go nkeys v0.5.1 does; v0.4.18 accepts it. Every low-order point fails the check, and no key made
   from a seed does. `XKey::from_public_key` accepts any 32-byte `X` key.
+- `XKey::open`, `XKey::seal` and `XKey::seal_with_randomness` check their input in Go nkeys
+  v0.5.1's order, so each refusal is the one Go gives: an xkv1 message of 4 to 28 bytes with a
+  wrong version is refused with `InvalidPrefix` (it was `InvalidPayload`), and a short one with
+  "expected at least 44 bytes, the version, the nonce and the tag"; an X-Wing key checks an xkv2
+  message's length and version before the sender's algorithm; and a public-only X-Wing key
+  refuses with `SignatureError` whatever the peer.
 - Every build recognizes the post-quantum key strings of Go nkeys v0.5.1 (nats-io/nkeys#101), which
-  Go generates on request and reads wherever it reads a key. `parse_decorated_jwt` never returns a
-  post-quantum seed as the JWT. `parse_key_file` and `read_key_file` find post-quantum seeds and
+  Go generates on request and reads wherever it reads a key. `parse_decorated_jwt` never returns as
+  the JWT a string that Go nkeys, from v0.1.3 to v0.5.1, loads as a seed or decodes as a private
+  key, post-quantum or not, in any letter case or with `=` signs. `parse_key_file` and `read_key_file` find post-quantum seeds and
   public keys. A build without the feature a key needs refuses it with the new
   `ErrorKind::PostQuantumNotEnabled`, naming the feature (the new `ErrorKind::InvalidAlgorithm` for
   a header whose role and algorithm do not go together), rather than as a malformed key:

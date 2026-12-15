@@ -318,7 +318,8 @@ pub fn id_from_public_key(public: &str) -> Result<String> {
 ///
 /// Refuses an invalid `public` as [`id_from_public_key`] does and an invalid `id` as
 /// [`check_id`] does; two valid strings that do not match are refused with
-/// [`KeyIdMismatch`](crate::error::ErrorKind::KeyIdMismatch).
+/// [`KeyIdMismatch`](crate::error::ErrorKind::KeyIdMismatch). Like them, and unlike Go, it
+/// refuses an Ed25519 key that is not a curve point, as `public` or as `id`.
 pub fn match_public_key_to_id(public: &str, id: &str) -> Result<()> {
     let want = id_from_public_key(public)?;
     decode_id(id)?;

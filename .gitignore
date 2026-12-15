@@ -3,3 +3,16 @@
 .idea
 .vscode
 .DS_Store
+
+# Secrets: never commit a real key, credentials file or token. The test keys under tests/data/
+# and fuzz/seeds/ match none of these names.
+.env
+.env.*
+*.pem
+*.key
+*.nk
+*.creds
+*.p12
+*.pfx
+.cargo/credentials
+.cargo/credentials.toml
