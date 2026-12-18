@@ -60,13 +60,20 @@ pub enum ErrorKind {
     /// X25519 shared secret with this key: the check of RFC 7748 section 6.1, which every
     /// low-order point fails and no key made from a seed does.
     InvalidPeerKey,
-    /// A valid post-quantum key string, in the format of Go nkeys v0.5, given to a build of the
-    /// crate without the feature it needs: `pq` for an ML-DSA key, `xkeys-pq` for an X-Wing curve
-    /// key. [`is_post_quantum_key`](crate::is_post_quantum_key) tells such strings apart.
+    /// A post-quantum algorithm or key that is valid, given to a build of the crate without the
+    /// feature it needs: `pq` for ML-DSA, `xkeys-pq` for an X-Wing curve key. That is an ML-DSA
+    /// [`SigningAlgorithm`](crate::SigningAlgorithm) or the X-Wing
+    /// [`CurveAlgorithm`](crate::CurveAlgorithm) passed to a key constructor, or a valid
+    /// post-quantum key string, in the format of Go nkeys v0.5, passed to a decoder.
+    /// [`is_post_quantum_key`](crate::is_post_quantum_key) tells such strings apart. An input that
+    /// is wrong in every build is refused for that reason instead, whatever the features.
     PostQuantumNotEnabled,
     /// The algorithm is not known, or is not one a key of this role may have, or not one the
-    /// operation supports: ML-DSA with the curve role, X25519 or X-Wing with a signing role, or
-    /// any post-quantum key given to the module-level `from_public_key` or `decode_seed`, which
+    /// operation supports: the curve role given to a signing key pair's constructor (curve keys
+    /// are `XKey`s), ML-DSA with the curve role, X25519 or X-Wing with a signing role, an
+    /// [`Algorithm`](crate::Algorithm) of the other kind converted to a
+    /// [`SigningAlgorithm`](crate::SigningAlgorithm) or [`CurveAlgorithm`](crate::CurveAlgorithm),
+    /// or any post-quantum key given to the module-level `from_public_key` or `decode_seed`, which
     /// take the 32-byte keys of Ed25519 and X25519 only (Go's `ErrInvalidAlgorithm` from
     /// `Decode` and `DecodeSeed`).
     InvalidAlgorithm,

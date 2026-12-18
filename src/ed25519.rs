@@ -60,16 +60,16 @@ impl fmt::Debug for KeyPair {
 }
 
 impl KeyPair {
-    /// Generates a key pair of the given role from the operating system's random number
-    /// generator.
+    /// Generates an Ed25519 key pair of the given role from the operating system's random number
+    /// generator. Go nkeys main's `CreatePair(prefix, AlgEd25519)`; the type names the algorithm.
     ///
-    /// Refuses [`KeyPairType::Curve`] with [`IncorrectKeyType`](crate::error::ErrorKind):
+    /// Refuses [`KeyPairType::Curve`] with [`InvalidAlgorithm`](crate::error::ErrorKind):
     /// curve keys are `XKey`s. Fails with
     /// [`SignatureError`](crate::error::ErrorKind) if the random number generator fails, or,
     /// with the `aws-lc` or `fips` feature, if AWS-LC fails internally to build the key.
     ///
     /// Not available on wasm32-unknown-unknown, which has no random number generator; use
-    /// [`new_from_raw`](Self::new_from_raw) there.
+    /// [`from_raw_seed`](Self::from_raw_seed) there.
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     pub fn new(kp_type: KeyPairType) -> Result<KeyPair> {
         codec::check_ed25519_role(&kp_type).map_err(|_| curve_refused())?;
@@ -83,79 +83,19 @@ impl KeyPair {
         Self::from_checked_seed(kp_type, &seed)
     }
 
-    /// Builds a key pair of the given role from 32 bytes used as the Ed25519 seed.
+    /// Builds an Ed25519 key pair of the given role from its 32-byte seed. Go nkeys main's
+    /// `FromRawSeed(prefix, AlgEd25519, rawSeed)`.
     ///
-    /// The bytes must come from a cryptographically secure random source. Refuses
-    /// [`KeyPairType::Curve`] with [`IncorrectKeyType`](crate::error::ErrorKind): curve keys
-    /// are `XKey`s. With the `aws-lc` or `fips` feature, fails with
+    /// The seed is borrowed, and its length is checked when compiling: a `&Zeroizing<[u8; 32]>`
+    /// goes in as it is. It stays the caller's to wipe. The key pair keeps the copies the type's
+    /// documentation lists, each wiped: one with ed25519-dalek, two with `aws-lc` or `fips`. The
+    /// bytes must come from a cryptographically secure random source. Refuses
+    /// [`KeyPairType::Curve`] with [`InvalidAlgorithm`](crate::error::ErrorKind): curve keys are
+    /// `XKey`s. With the `aws-lc` or `fips` feature, fails with
     /// [`SignatureError`](crate::error::ErrorKind) if AWS-LC fails internally to build the key.
-    pub fn new_from_raw(kp_type: KeyPairType, random_bytes: [u8; 32]) -> Result<KeyPair> {
-        let seed = Zeroizing::new(random_bytes);
+    pub fn from_raw_seed(kp_type: KeyPairType, seed: &[u8; 32]) -> Result<KeyPair> {
         codec::check_ed25519_role(&kp_type).map_err(|_| curve_refused())?;
-        Self::from_checked_seed(kp_type, &seed)
-    }
-
-    /// Generates a user key pair, whose seed starts `SU` and public key `U`.
-    ///
-    /// # Panics
-    ///
-    /// If the operating system's random number generator fails, or, with the `aws-lc` or
-    /// `fips` feature, if AWS-LC fails internally to build the key.
-    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_user() -> KeyPair {
-        Self::generate(KeyPairType::User)
-    }
-
-    /// Generates an account key pair, whose seed starts `SA` and public key `A`.
-    ///
-    /// # Panics
-    ///
-    /// If the operating system's random number generator fails, or, with the `aws-lc` or
-    /// `fips` feature, if AWS-LC fails internally to build the key.
-    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_account() -> KeyPair {
-        Self::generate(KeyPairType::Account)
-    }
-
-    /// Generates an operator key pair, whose seed starts `SO` and public key `O`.
-    ///
-    /// # Panics
-    ///
-    /// If the operating system's random number generator fails, or, with the `aws-lc` or
-    /// `fips` feature, if AWS-LC fails internally to build the key.
-    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_operator() -> KeyPair {
-        Self::generate(KeyPairType::Operator)
-    }
-
-    /// Generates a cluster key pair, whose seed starts `SC` and public key `C`.
-    ///
-    /// # Panics
-    ///
-    /// If the operating system's random number generator fails, or, with the `aws-lc` or
-    /// `fips` feature, if AWS-LC fails internally to build the key.
-    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_cluster() -> KeyPair {
-        Self::generate(KeyPairType::Cluster)
-    }
-
-    /// Generates a server key pair, whose seed starts `SN` and public key `N`.
-    ///
-    /// # Panics
-    ///
-    /// If the operating system's random number generator fails, or, with the `aws-lc` or
-    /// `fips` feature, if AWS-LC fails internally to build the key.
-    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_server() -> KeyPair {
-        Self::generate(KeyPairType::Server)
-    }
-
-    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    fn generate(kp_type: KeyPairType) -> KeyPair {
-        match Self::new(kp_type) {
-            Ok(kp) => kp,
-            Err(e) => panic!("nkeys: cannot generate a key pair: {e}"),
-        }
+        Self::from_checked_seed(kp_type, seed)
     }
 
     /// Builds a key pair from an encoded seed, such as `SUAM…`.
@@ -310,11 +250,7 @@ pub(crate) fn invalid_ed25519_key() -> Error {
 }
 
 fn curve_refused() -> Error {
-    err!(
-        IncorrectKeyType,
-        "expected an Ed25519 role, got curve; curve keys are XKeys: use XKey::new or \
-         XKey::new_from_raw with the xkeys feature"
-    )
+    crate::curve_role_refused(crate::SigningAlgorithm::Ed25519)
 }
 
 #[cfg(test)]
@@ -328,7 +264,7 @@ mod tests {
     fn sign_and_verify_go_through_the_backend() {
         use crate::backend::calls::{SIGN, VERIFY};
         let get = |c: &'static std::thread::LocalKey<core::cell::Cell<usize>>| c.with(|c| c.get());
-        let kp = KeyPair::new_from_raw(KeyPairType::User, [3; 32]).unwrap();
+        let kp = KeyPair::from_raw_seed(KeyPairType::User, &[3; 32]).unwrap();
         let (signs, verifies) = (get(&SIGN), get(&VERIFY));
         let sig = kp.sign(b"routed").unwrap();
         assert_eq!(get(&SIGN), signs + 1);

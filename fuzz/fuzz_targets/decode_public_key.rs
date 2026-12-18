@@ -52,11 +52,11 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(kp) = KeyPair::from_public_key(s) {
         assert_eq!(kp.public_key(), t);
         assert_ne!(kp.key_pair_type(), KeyPairType::Curve);
-        key_of(kp.key_pair_type(), kp.algorithm());
+        key_of(kp.key_pair_type(), kp.algorithm().into());
     }
     if let Ok(x) = XKey::from_public_key(s) {
         assert_eq!(x.public_key(), t);
-        key_of(x.key_pair_type(), x.algorithm());
+        key_of(x.key_pair_type(), x.algorithm().into());
     }
     if t != s {
         assert!(!nats_nkeys::is_valid_public_key(s));

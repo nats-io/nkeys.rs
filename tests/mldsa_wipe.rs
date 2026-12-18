@@ -27,7 +27,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
-use nats_nkeys::{Algorithm, KeyPair, KeyPairType};
+use nats_nkeys::{KeyPair, KeyPairType, SigningAlgorithm};
 
 const SEED: [u8; 32] = *b"an ML-DSA seed for the wipe test";
 
@@ -76,9 +76,9 @@ static ALLOCATOR: Watch = Watch;
 #[test]
 fn key_pairs_leave_no_secret_in_freed_memory() {
     for (alg, signing_key_size) in [
-        (Algorithm::MlDsa44, 2560),
-        (Algorithm::MlDsa65, 4032),
-        (Algorithm::MlDsa87, 4896),
+        (SigningAlgorithm::MlDsa44, 2560),
+        (SigningAlgorithm::MlDsa65, 4032),
+        (SigningAlgorithm::MlDsa87, 4896),
     ] {
         let probe = KeyPair::from_raw_seed(KeyPairType::User, alg, &SEED).unwrap();
         let KeyPair::MlDsa(m) = &probe else {

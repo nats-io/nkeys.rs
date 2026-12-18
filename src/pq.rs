@@ -12,7 +12,8 @@
 // limitations under the License.
 
 //! The post-quantum API of the top level, under the `pq` feature: the signing contexts, the
-//! key pair's algorithm-aware methods, and the module-level functions on key strings and IDs.
+//! key pair's methods that take one, and the module-level functions on key strings and IDs. The
+//! key pair's constructors, `algorithm` and `id` are in every build, in `lib.rs`.
 
 use crate::codec::KeyPairType;
 use crate::error::Error;
@@ -42,73 +43,6 @@ pub const CONTEXT_PROXY_AUTH_NONCE_V1: &[u8] = b"NATS proxy auth nonce v1";
 // The key pair
 
 impl KeyPair {
-    /// Generates a key pair of the given role and algorithm from the operating system's random
-    /// number generator. Go nkeys' `CreatePairWithAlg`.
-    ///
-    /// The algorithm is Ed25519, ML-DSA-44, ML-DSA-65 or ML-DSA-87. A role and algorithm that do
-    /// not go together (the curve role with a signing algorithm, or a curve algorithm with a
-    /// signing role) are refused with
-    /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm); the curve role with a
-    /// curve algorithm, which only an `XKey` holds, with
-    /// [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType). (`KeyPair::new` refuses
-    /// the curve role with `IncorrectKeyType`, since it takes no algorithm.) Fails with
-    /// [`SignatureError`](crate::error::ErrorKind::SignatureError) if the random number generator
-    /// fails.
-    ///
-    /// [`new`](Self::new) and the `new_user` family generate Ed25519 keys, as Go nkeys v0.5.1's
-    /// `CreatePair` and `CreateUser` family do.
-    ///
-    /// Not available on wasm32-unknown-unknown; use [`from_raw_seed`](Self::from_raw_seed)
-    /// there.
-    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_with_algorithm(kp_type: KeyPairType, alg: Algorithm) -> Result<KeyPair> {
-        check_signing_algorithm(&kp_type, alg)?;
-        match alg {
-            Algorithm::Ed25519 => ed25519::KeyPair::new(kp_type).map(KeyPair::Ed25519),
-            _ => mldsa::KeyPair::new(kp_type, alg).map(KeyPair::MlDsa),
-        }
-    }
-
-    /// Builds a key pair of the given role and algorithm from a 32-byte seed. Go nkeys'
-    /// `FromRawSeedWithAlg`.
-    ///
-    /// The bytes must come from a cryptographically secure random source. Refuses a seed that
-    /// is not 32 bytes with [`InvalidKeyLength`](crate::error::ErrorKind::InvalidKeyLength),
-    /// and a role and algorithm as [`new_with_algorithm`](Self::new_with_algorithm) does.
-    pub fn from_raw_seed(kp_type: KeyPairType, alg: Algorithm, seed: &[u8]) -> Result<KeyPair> {
-        check_signing_algorithm(&kp_type, alg)?;
-        match alg {
-            Algorithm::Ed25519 => {
-                let seed: [u8; 32] = seed.try_into().map_err(|_| {
-                    err!(
-                        InvalidKeyLength,
-                        "expected a 32-byte seed, got {} bytes",
-                        seed.len()
-                    )
-                })?;
-                ed25519::KeyPair::new_from_raw(kp_type, seed).map(KeyPair::Ed25519)
-            }
-            _ => mldsa::KeyPair::from_raw_seed(kp_type, alg, seed).map(KeyPair::MlDsa),
-        }
-    }
-
-    /// The algorithm of this key pair.
-    pub fn algorithm(&self) -> Algorithm {
-        match self {
-            KeyPair::Ed25519(_) => Algorithm::Ed25519,
-            KeyPair::MlDsa(kp) => kp.algorithm(),
-        }
-    }
-
-    /// The ID of this key pair's public key: the public key itself for Ed25519, and the hash ID,
-    /// such as `UPQ2…` (60 to 111 characters), for ML-DSA. Go nkeys' `ID`.
-    pub fn id(&self) -> String {
-        match self {
-            KeyPair::Ed25519(kp) => kp.public_key(),
-            KeyPair::MlDsa(kp) => kp.id(),
-        }
-    }
-
     /// Signs `input` under a FIPS 204 context of up to 255 bytes, such as
     /// [`CONTEXT_CLIENT_AUTH_NONCE_V1`]. Go nkeys' `SignWithContext`.
     ///
@@ -155,23 +89,6 @@ fn check_ed25519_context(context: &[u8]) -> Result<()> {
             "Ed25519 has no signing contexts; sign with an empty context"
         ))
     }
-}
-
-/// The role and algorithm check of the key pair's constructors: they must go together, and the
-/// algorithm must be a signing one.
-fn check_signing_algorithm(kp_type: &KeyPairType, alg: Algorithm) -> Result<()> {
-    if !alg.allows_role(kp_type) {
-        return Err(err!(
-            InvalidAlgorithm,
-            "keys of the {} role cannot be {}",
-            crate::role_name(kp_type),
-            alg
-        ));
-    }
-    if alg.is_curve() {
-        return Err(curve_key_refused());
-    }
-    Ok(())
 }
 
 fn curve_key_refused() -> Error {

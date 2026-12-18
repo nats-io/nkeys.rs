@@ -16,11 +16,16 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use nats_nkeys::XKey;
+use nats_nkeys::{CurveAlgorithm, XKey};
 
 fuzz_target!(|data: &[u8]| {
-    let receiver = XKey::new_from_raw([1; 32]);
-    let sender = XKey::from_public_key(&XKey::new_from_raw([2; 32]).public_key()).unwrap();
+    let receiver = XKey::from_raw_seed(CurveAlgorithm::X25519, &[1; 32]).unwrap();
+    let sender = XKey::from_public_key(
+        &XKey::from_raw_seed(CurveAlgorithm::X25519, &[2; 32])
+            .unwrap()
+            .public_key(),
+    )
+    .unwrap();
     let _ = receiver.open(data, &sender);
     // Also behind a valid version prefix, so the box itself is reached.
     let mut versioned = b"xkv1".to_vec();

@@ -15,15 +15,19 @@
 //!
 //! NATS nkeys for Rust: the Ed25519 identities NATS uses for authentication, and the nkeys
 //! string encoding of their seeds and public keys. It is ported from the reference
-//! implementation, [Go nkeys](https://github.com/nats-io/nkeys), and keeps the API of the
-//! `nkeys` crate, so moving to it is mostly a rename.
+//! implementation, [Go nkeys](https://github.com/nats-io/nkeys), and keeps most of the API of
+//! the `nkeys` crate. Every constructor that makes a key takes its algorithm: the crate picks none
+//! for the caller. So do Go nkeys' on its main branch, the v1 API of
+//! [nats-io/nkeys#108](https://github.com/nats-io/nkeys/pull/108), merged but not yet tagged (no
+//! v1.0.0 is released; v0.5.1, the latest release, still defaults to Ed25519 and X25519). "Go nkeys
+//! main" below means that branch.
 //!
 //! ```
-//! use nats_nkeys::KeyPair;
+//! use nats_nkeys::{KeyPair, SigningAlgorithm};
 //!
 //! # fn main() -> Result<(), nats_nkeys::error::Error> {
-//! // Generate a user key pair.
-//! let user = KeyPair::new_user();
+//! // Generate a user key pair, of the algorithm every NATS server and client can load.
+//! let user = KeyPair::new_user(SigningAlgorithm::Ed25519)?;
 //!
 //! // Sign with the full key pair, and verify.
 //! let msg = b"this is super secret";
@@ -87,15 +91,27 @@
 //!
 //! [`KeyPair`] is a key pair over algorithms, Ed25519 and, with the `pq` feature, ML-DSA, and
 //! [`ed25519::KeyPair`] (and `mldsa::KeyPair`) is the concrete type it wraps. [`KeyPair`],
-//! [`KeyPairType`] and [`ErrorKind`](error::ErrorKind) are `#[non_exhaustive]`. Outside the
-//! concrete modules, public keys and signatures cross the API as strings, slices and `Vec<u8>`, so
-//! other algorithms can be added in a minor release. Three exceptions are kept from the `nkeys`
-//! crate, all for the 32-byte keys of today: [`KeyPair::new_from_raw`] takes a `[u8; 32]` seed, and
-//! the module-level [`from_public_key`] and [`decode_seed`] return `(u8, [u8; 32])`. A key type
-//! with other sizes gets functions of its own. `XKey`, under `xkeys`, is the curve key type: an
-//! X25519 key, whose `new_from_raw` and `seal_with_nonce` take 32-byte keys and 24-byte nonces, and
-//! with `xkeys-pq` also an X-Wing key (one type for both, as Go has one curve key type), whose
+//! [`KeyPairType`], [`Algorithm`], [`SigningAlgorithm`], [`CurveAlgorithm`] and
+//! [`ErrorKind`](error::ErrorKind) are `#[non_exhaustive]`. Outside the concrete modules, seeds,
+//! public keys and signatures cross the API as strings, slices and `Vec<u8>`, so other algorithms
+//! can be added in a minor release. Two exceptions are kept from the `nkeys` crate, both for the
+//! 32-byte keys of today: the module-level [`from_public_key`] and [`decode_seed`] return
+//! `(u8, [u8; 32])`. The concrete [`ed25519::KeyPair::from_raw_seed`] takes a `&[u8; 32]`, as its
+//! type names the algorithm. A key type with other sizes gets functions of its own. `XKey`, under
+//! `xkeys`, is the curve key type: an X25519 key, whose `seal_with_nonce` takes 24-byte nonces,
+//! and with `xkeys-pq` also an X-Wing key (one type for both, as Go has one curve key type), whose
 //! strings run to 4,053 characters.
+//!
+//! ## Algorithms
+//!
+//! [`Algorithm`] names the algorithm of any key, as the decoders report it. A constructor takes the
+//! narrower [`SigningAlgorithm`] (a [`KeyPair`]) or [`CurveAlgorithm`] (an `XKey`), so a signing
+//! algorithm for a curve key, or the reverse, does not compile; `From` and `TryFrom` convert
+//! between them. None of the three has a default. Every variant exists in every build: an ML-DSA
+//! algorithm without `pq`, or X-Wing without `xkeys-pq`, compiles and is refused at run time with
+//! [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), since Cargo unifies features
+//! and a variant that existed only when some crate in the build turned a feature on would break
+//! code when that crate changed. [`KeyPair::new`] says how to choose an algorithm.
 //!
 //! ## Curve keys
 //!
@@ -111,8 +127,8 @@
 //! characters, `S`, the role letter, `PQ` and the parameter (`2`, `3` or `5`), such as
 //! `SUPQ2…`; a full public key is `UPQ2…`, 2,108 to 4,156 characters; and an ID, the hash of the
 //! public key, is 60 to 111 characters. [`KeyPair::from_seed`] and [`KeyPair::from_public_key`]
-//! take either kind of key; `KeyPair::new_with_algorithm` and `KeyPair::from_raw_seed` make one
-//! of a given `Algorithm`. `KeyPair::sign_with_context` and `KeyPair::verify_with_context` take
+//! take either kind of key; [`KeyPair::new`] and [`KeyPair::from_raw_seed`] make one of a given
+//! [`SigningAlgorithm`]. `KeyPair::sign_with_context` and `KeyPair::verify_with_context` take
 //! a FIPS 204 context of up to 255 bytes, such as `CONTEXT_CLIENT_AUTH_NONCE_V1`; Ed25519
 //! refuses a non-empty one. `decode_key` decodes any key string, and `id_from_public_key`,
 //! `match_public_key_to_id` and `check_id` work with IDs. `mldsa::KeyPair` is the concrete
@@ -132,9 +148,9 @@
 //! ```
 //! # #[cfg(feature = "pq")]
 //! # fn main() -> Result<(), nats_nkeys::error::Error> {
-//! use nats_nkeys::{Algorithm, CONTEXT_CLIENT_AUTH_NONCE_V1, KeyPair, KeyPairType};
+//! use nats_nkeys::{CONTEXT_CLIENT_AUTH_NONCE_V1, KeyPair, SigningAlgorithm};
 //!
-//! let user = KeyPair::new_with_algorithm(KeyPairType::User, Algorithm::MlDsa44)?;
+//! let user = KeyPair::new_user(SigningAlgorithm::MlDsa44)?;
 //! let nonce = b"server nonce";
 //! let sig = user.sign_with_context(nonce, CONTEXT_CLIENT_AUTH_NONCE_V1)?;
 //!
@@ -168,21 +184,23 @@
 //!
 //! ## Features and targets
 //!
-//! Key generation ([`KeyPair::new`], [`KeyPair::new_user`] and the like, and `XKey::new`) and
-//! `XKey::seal` use the operating system's random number generator through `getrandom`. They
-//! are available on every target but wasm32-unknown-unknown, which has none; there, build keys
-//! with [`KeyPair::new_from_raw`] or `XKey::new_from_raw` from randomness you supply, and seal
-//! with `XKey::seal_with_nonce`. `read_key_file` is left out there too, since that target has no
-//! file system.
+//! Key generation ([`KeyPair::new`], [`KeyPair::new_user`] and the like, `XKey::new`,
+//! [`ed25519::KeyPair::new`] and `mldsa::KeyPair::new`) and `XKey::seal` use the operating
+//! system's random number generator through `getrandom`. They are available on every target but
+//! wasm32-unknown-unknown, which has none; there, build keys with [`KeyPair::from_raw_seed`] or
+//! `XKey::from_raw_seed` (and the concrete types' `from_raw_seed`) from randomness you supply, and
+//! seal with `XKey::seal_with_nonce`. `read_key_file` is left out there too, since that target has
+//! no file system.
 //!
 //! Ed25519 is signed and verified with ed25519-dalek by default. The `aws-lc` feature signs and
 //! verifies with aws-lc-rs on AWS-LC's default build instead, and `fips` with AWS-LC's FIPS
 //! code line in FIPS mode, which is not by itself a validated module;
 //! [`docs/fips.md`](https://github.com/nats-io/nkeys.rs/blob/main/docs/fips.md) says what the
 //! FIPS certificates cover. ML-DSA, with `pq`, always uses libcrux, outside AWS-LC and its FIPS
-//! code line. Exactly one library signs and verifies Ed25519 in a build, and the two give
-//! the same signatures and the same verdicts: key parsing and the check of a signature's `S` are
-//! made by the crate, in front of either. On wasm32, where aws-lc-rs is not built, the two
+//! code line, so a key whose signatures must come from that code line is an Ed25519 key; the
+//! crate does not enforce it. Exactly one library signs and verifies Ed25519 in a build, and the
+//! two give the same signatures and the same verdicts: key parsing and the check of a signature's
+//! `S` are made by the crate, in front of either. On wasm32, where aws-lc-rs is not built, the two
 //! features change nothing.
 
 #![forbid(unsafe_code)]
@@ -237,8 +255,9 @@ pub use pq::{
 };
 #[cfg(feature = "pq")]
 pub(crate) use pq::{fill_random, pq_public_key};
-// In every build: `algorithm` gives one, with or without `pq`.
-pub use pqcodec::Algorithm;
+// In every build: `algorithm` gives one, with or without `pq`, and every key constructor takes
+// one of the two narrower types; a build refuses the algorithms it cannot make at run time.
+pub use pqcodec::{Algorithm, CurveAlgorithm, SigningAlgorithm};
 #[cfg(feature = "pq")]
 #[cfg_attr(docsrs, doc(cfg(feature = "pq")))]
 pub use pqcodec::{DecodedKey, KeyKind};
@@ -296,78 +315,198 @@ impl fmt::Debug for KeyPair {
 }
 
 impl KeyPair {
-    /// Generates a key pair of the given role from the operating system's random number
-    /// generator.
+    /// Generates a key pair of the given role and algorithm from the operating system's random
+    /// number generator. Go nkeys main's `CreatePair(prefix, alg)` (v0.5.1's `CreatePairWithAlg`).
     ///
-    /// Refuses [`KeyPairType::Curve`] with
-    /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType): curve keys are `XKey`s. Fails
-    /// with [`SignatureError`](error::ErrorKind::SignatureError) if the random number generator
-    /// fails.
+    /// The crate picks no algorithm for the caller, as Go nkeys main picks none: a default would
+    /// have to change some day, and the same code would then make keys that released clients
+    /// cannot load.
     ///
-    /// Not available on wasm32-unknown-unknown; use [`new_from_raw`](Self::new_from_raw)
-    /// there.
+    /// The checks run in this order, so that an input wrong in every build gets the same error in
+    /// every build:
+    ///
+    /// 1. The role: [`KeyPairType::Curve`] is refused with
+    ///    [`InvalidAlgorithm`](error::ErrorKind::InvalidAlgorithm), as Go refuses a curve prefix
+    ///    with a signing algorithm with `ErrInvalidAlgorithm`. Curve keys are `XKey`s, under the
+    ///    `xkeys` feature.
+    /// 2. The build: an ML-DSA algorithm in a build without the `pq` feature (which any crate in
+    ///    the build can turn on) is refused with
+    ///    [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), naming the feature.
+    /// 3. The random number generator: if it fails, with
+    ///    [`SignatureError`](error::ErrorKind::SignatureError).
+    ///
+    /// # Choosing an algorithm
+    ///
+    /// - [`SigningAlgorithm::Ed25519`] for keys that every released NATS server and client can
+    ///   load.
+    /// - The issuer's algorithm, for a key in a trust chain:
+    ///   `KeyPair::new_user(account.algorithm())`, as Go's guide recommends
+    ///   `CreateUser(accKP.Algorithm())`.
+    /// - ML-DSA only when every peer that loads the key takes post-quantum keys: clients on Go
+    ///   nkeys v0.5.1 or later, or on this crate, and nats-server v2.15.4 or later. nkeys v0.4 and
+    ///   the `nkeys` crate refuse them. Go nkeys main's `nk` tool generates ML-DSA-44 by default
+    ///   (v0.5.1's generates Ed25519); this crate follows the library, which has no default.
+    /// - Under the `fips` feature, only Ed25519 signs and verifies in AWS-LC's FIPS code line;
+    ///   ML-DSA always runs in libcrux
+    ///   ([`docs/fips.md`](https://github.com/nats-io/nkeys.rs/blob/main/docs/fips.md)).
+    ///
+    /// Not available on wasm32-unknown-unknown, which has no random number generator; use
+    /// [`from_raw_seed`](Self::from_raw_seed) there.
+    ///
+    /// ```
+    /// use nats_nkeys::{KeyPair, KeyPairType, SigningAlgorithm};
+    ///
+    /// # fn main() -> Result<(), nats_nkeys::error::Error> {
+    /// let account = KeyPair::new(KeyPairType::Account, SigningAlgorithm::Ed25519)?;
+    /// // A user key of its issuer's algorithm.
+    /// let user = KeyPair::new_user(account.algorithm())?;
+    /// assert_eq!(user.algorithm(), SigningAlgorithm::Ed25519);
+    /// # Ok(())
+    /// # }
+    /// ```
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new(kp_type: KeyPairType) -> Result<KeyPair> {
-        ed25519::KeyPair::new(kp_type).map(KeyPair::Ed25519)
+    pub fn new(kp_type: KeyPairType, alg: SigningAlgorithm) -> Result<KeyPair> {
+        check_signing_role(&kp_type, alg)?;
+        match alg {
+            SigningAlgorithm::Ed25519 => ed25519::KeyPair::new(kp_type).map(KeyPair::Ed25519),
+            SigningAlgorithm::MlDsa44 | SigningAlgorithm::MlDsa65 | SigningAlgorithm::MlDsa87 => {
+                #[cfg(feature = "pq")]
+                {
+                    mldsa::KeyPair::new(kp_type, alg).map(KeyPair::MlDsa)
+                }
+                #[cfg(not(feature = "pq"))]
+                {
+                    Err(signing_algorithm_not_built(alg))
+                }
+            }
+        }
     }
 
-    /// Builds an Ed25519 key pair of the given role from 32 bytes used as the seed.
+    /// Builds a key pair of the given role and algorithm from a raw seed: the Ed25519 seed, or
+    /// FIPS 204's ξ for ML-DSA. Go nkeys main's `FromRawSeed(prefix, alg, rawSeed)` (v0.5.1's
+    /// `FromRawSeedWithAlg`). Available in every build and on every target.
     ///
-    /// The bytes must come from a cryptographically secure random source. Refuses
-    /// [`KeyPairType::Curve`] with
-    /// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType).
-    pub fn new_from_raw(kp_type: KeyPairType, random_bytes: [u8; 32]) -> Result<KeyPair> {
-        ed25519::KeyPair::new_from_raw(kp_type, random_bytes).map(KeyPair::Ed25519)
+    /// The seed is borrowed, so it stays the caller's to wipe: `&[u8]`, `&[u8; 32]`, `&Vec<u8>`
+    /// and `&Zeroizing<[u8; 32]>` all go in as they are, without a copy. The key pair keeps one
+    /// copy, wiped on drop; with the `aws-lc` or `fips` feature an Ed25519 key pair also has
+    /// AWS-LC's, which AWS-LC wipes when it frees the key (see [`ed25519::KeyPair`] and
+    /// [`docs/secrets.md`](https://github.com/nats-io/nkeys.rs/blob/main/docs/secrets.md)).
+    /// The seed is raw bytes: a `&str` is taken as its UTF-8 bytes, not decoded, so an encoded
+    /// seed (`S…`) goes to [`from_seed`](Self::from_seed) instead. The bytes must come from a
+    /// cryptographically secure random source, and a raw seed belongs to one algorithm: the same
+    /// bytes as an Ed25519 seed and as an ML-DSA ξ make two keys that one leak compromises, so
+    /// derive a separate seed for each.
+    ///
+    /// The checks run in this order: the role, refused as [`new`](Self::new) refuses it; the
+    /// seed's length, which depends on the algorithm (32 bytes for each today), else
+    /// [`InvalidKeyLength`](error::ErrorKind::InvalidKeyLength), as Go's `ErrInvalidSeedLen`; then
+    /// the build, as `new` checks it.
+    ///
+    /// ```
+    /// use nats_nkeys::{KeyPair, KeyPairType, SigningAlgorithm};
+    /// use zeroize::Zeroizing;
+    ///
+    /// # fn main() -> Result<(), nats_nkeys::error::Error> {
+    /// let seed = Zeroizing::new([7u8; 32]); // from a secure random source in real use
+    /// let user = KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::Ed25519, &seed)?;
+    /// assert!(user.seed()?.starts_with("SU"));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn from_raw_seed<S: AsRef<[u8]> + ?Sized>(
+        kp_type: KeyPairType,
+        alg: SigningAlgorithm,
+        seed: &S,
+    ) -> Result<KeyPair> {
+        check_signing_role(&kp_type, alg)?;
+        let seed = raw_seed(seed.as_ref())?;
+        match alg {
+            SigningAlgorithm::Ed25519 => {
+                ed25519::KeyPair::from_raw_seed(kp_type, seed).map(KeyPair::Ed25519)
+            }
+            SigningAlgorithm::MlDsa44 | SigningAlgorithm::MlDsa65 | SigningAlgorithm::MlDsa87 => {
+                #[cfg(feature = "pq")]
+                {
+                    mldsa::KeyPair::from_raw_seed(kp_type, alg, seed).map(KeyPair::MlDsa)
+                }
+                #[cfg(not(feature = "pq"))]
+                {
+                    Err(signing_algorithm_not_built(alg))
+                }
+            }
+        }
     }
 
-    /// Generates a user key pair, whose seed starts `SU` and public key `U`.
+    /// Generates a user key pair of the given algorithm, whose seed starts `SU` and public key
+    /// `U`. Go nkeys main's `CreateUser(alg)`. Refuses and fails as [`new`](Self::new) does, which
+    /// says how to choose the algorithm.
     ///
-    /// # Panics
-    ///
-    /// If the operating system's random number generator fails.
+    /// Not available on wasm32-unknown-unknown; use [`from_raw_seed`](Self::from_raw_seed) there.
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_user() -> KeyPair {
-        KeyPair::Ed25519(ed25519::KeyPair::new_user())
+    pub fn new_user(alg: SigningAlgorithm) -> Result<KeyPair> {
+        Self::new(KeyPairType::User, alg)
     }
 
-    /// Generates an account key pair, whose seed starts `SA` and public key `A`.
+    /// Generates an account key pair of the given algorithm, whose seed starts `SA` and public
+    /// key `A`. Go nkeys main's `CreateAccount(alg)`. Refuses and fails as [`new`](Self::new) does,
+    /// which says how to choose the algorithm.
     ///
-    /// # Panics
-    ///
-    /// If the operating system's random number generator fails.
+    /// Not available on wasm32-unknown-unknown; use [`from_raw_seed`](Self::from_raw_seed) there.
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_account() -> KeyPair {
-        KeyPair::Ed25519(ed25519::KeyPair::new_account())
+    pub fn new_account(alg: SigningAlgorithm) -> Result<KeyPair> {
+        Self::new(KeyPairType::Account, alg)
     }
 
-    /// Generates an operator key pair, whose seed starts `SO` and public key `O`.
+    /// Generates an operator key pair of the given algorithm, whose seed starts `SO` and public
+    /// key `O`. Go nkeys main's `CreateOperator(alg)`. Refuses and fails as [`new`](Self::new)
+    /// does, which says how to choose the algorithm.
     ///
-    /// # Panics
-    ///
-    /// If the operating system's random number generator fails.
+    /// Not available on wasm32-unknown-unknown; use [`from_raw_seed`](Self::from_raw_seed) there.
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_operator() -> KeyPair {
-        KeyPair::Ed25519(ed25519::KeyPair::new_operator())
+    pub fn new_operator(alg: SigningAlgorithm) -> Result<KeyPair> {
+        Self::new(KeyPairType::Operator, alg)
     }
 
-    /// Generates a cluster key pair, whose seed starts `SC` and public key `C`.
+    /// Generates a cluster key pair of the given algorithm, whose seed starts `SC` and public key
+    /// `C`. Go nkeys main's `CreateCluster(alg)`. Refuses and fails as [`new`](Self::new) does,
+    /// which says how to choose the algorithm.
     ///
-    /// # Panics
-    ///
-    /// If the operating system's random number generator fails.
+    /// Not available on wasm32-unknown-unknown; use [`from_raw_seed`](Self::from_raw_seed) there.
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_cluster() -> KeyPair {
-        KeyPair::Ed25519(ed25519::KeyPair::new_cluster())
+    pub fn new_cluster(alg: SigningAlgorithm) -> Result<KeyPair> {
+        Self::new(KeyPairType::Cluster, alg)
     }
 
-    /// Generates a server key pair, whose seed starts `SN` and public key `N`.
+    /// Generates a server key pair of the given algorithm, whose seed starts `SN` and public key
+    /// `N`. Go nkeys main's `CreateServer(alg)`. Refuses and fails as [`new`](Self::new) does,
+    /// which says how to choose the algorithm.
     ///
-    /// # Panics
-    ///
-    /// If the operating system's random number generator fails.
+    /// Not available on wasm32-unknown-unknown; use [`from_raw_seed`](Self::from_raw_seed) there.
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_server() -> KeyPair {
-        KeyPair::Ed25519(ed25519::KeyPair::new_server())
+    pub fn new_server(alg: SigningAlgorithm) -> Result<KeyPair> {
+        Self::new(KeyPairType::Server, alg)
+    }
+
+    /// The algorithm of this key pair: Ed25519, or with `pq` one of the ML-DSA algorithms. Go
+    /// nkeys' `Algorithm`. In every build, so a key's algorithm can be passed on, as in
+    /// `KeyPair::new_user(account.algorithm())`.
+    pub fn algorithm(&self) -> SigningAlgorithm {
+        match self {
+            KeyPair::Ed25519(_) => SigningAlgorithm::Ed25519,
+            #[cfg(feature = "pq")]
+            KeyPair::MlDsa(kp) => kp.algorithm(),
+        }
+    }
+
+    /// The ID of this key pair's public key: the public key itself for Ed25519, and with `pq` the
+    /// hash ID, such as `UPQ2…` (60 to 111 characters), for ML-DSA. Go nkeys' `ID`. In every
+    /// build.
+    pub fn id(&self) -> String {
+        match self {
+            KeyPair::Ed25519(kp) => kp.public_key(),
+            #[cfg(feature = "pq")]
+            KeyPair::MlDsa(kp) => kp.id(),
+        }
     }
 
     /// Builds a key pair from an encoded seed, such as `SUAM…`. Go nkeys' `FromSeed`.
@@ -488,6 +627,50 @@ impl KeyPair {
             KeyPair::MlDsa(kp) => kp.key_pair_type(),
         }
     }
+}
+
+/// The role check of the key pair's constructors, the first of their checks: a signing key pair
+/// never has the curve role. Go's `checkValidAlgForPrefix` refuses a curve prefix with a signing
+/// algorithm with `ErrInvalidAlgorithm`.
+fn check_signing_role(kp_type: &KeyPairType, alg: SigningAlgorithm) -> Result<()> {
+    if matches!(kp_type, KeyPairType::Curve) {
+        Err(curve_role_refused(alg))
+    } else {
+        Ok(())
+    }
+}
+
+/// The refusal of the curve role by a signing key pair's constructor.
+pub(crate) fn curve_role_refused(alg: SigningAlgorithm) -> Error {
+    err!(
+        InvalidAlgorithm,
+        "keys of the curve role cannot be {}; curve keys are XKeys: use XKey::new or \
+         XKey::from_raw_seed with the xkeys feature",
+        alg
+    )
+}
+
+/// A raw seed of the length every algorithm's seed has today, borrowed, or the refusal of another
+/// length: Go's `ErrInvalidSeedLen`.
+pub(crate) fn raw_seed(seed: &[u8]) -> Result<&[u8; pqcodec::SEED_LEN]> {
+    seed.try_into().map_err(|_| {
+        err!(
+            InvalidKeyLength,
+            "expected a {}-byte seed, got {} bytes",
+            pqcodec::SEED_LEN,
+            seed.len()
+        )
+    })
+}
+
+/// The refusal of a signing algorithm this build cannot make: ML-DSA without `pq`.
+#[cfg(not(feature = "pq"))]
+fn signing_algorithm_not_built(alg: SigningAlgorithm) -> Error {
+    err!(
+        PostQuantumNotEnabled,
+        "{} keys need the `pq` feature, which this build of nats-nkeys does not have",
+        alg
+    )
 }
 
 // ---------------------------------------------------------------------------------------------

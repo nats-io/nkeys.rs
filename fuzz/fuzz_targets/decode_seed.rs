@@ -44,11 +44,11 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(kp) = KeyPair::from_seed(s) {
         assert_eq!(&*kp.seed().unwrap(), t);
         assert_ne!(kp.key_pair_type(), KeyPairType::Curve);
-        seed_of(kp.key_pair_type(), kp.algorithm());
+        seed_of(kp.key_pair_type(), kp.algorithm().into());
     }
     if let Ok(x) = XKey::from_seed(s) {
         assert_eq!(&*x.seed().unwrap(), t);
-        seed_of(x.key_pair_type(), x.algorithm());
+        seed_of(x.key_pair_type(), x.algorithm().into());
     }
     let _ = nats_nkeys::parse_key_file(s);
 });

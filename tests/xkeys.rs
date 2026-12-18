@@ -16,7 +16,9 @@
 #![cfg(feature = "xkeys")]
 
 use nats_nkeys::error::{Error, ErrorKind};
-use nats_nkeys::{KeyPair, KeyPairType, XKey, decode_seed, from_public_key};
+use nats_nkeys::{
+    CurveAlgorithm, KeyPair, KeyPairType, SigningAlgorithm, XKey, decode_seed, from_public_key,
+};
 
 /// Curve key pairs from Go nkeys (main, commit 01d28ce of nats-io/nkeys):
 /// `FromCurveSeed(EncodeSeed(PrefixByteCurve, raw))`, then `Seed()`, `PublicKey()` and
@@ -208,7 +210,7 @@ fn go_public(i: usize) -> XKey {
 fn key_strings_agree_with_go() {
     for k in &GO_KEYS {
         let raw: [u8; 32] = unhex(k.raw).try_into().unwrap();
-        let from_raw = XKey::new_from_raw(raw);
+        let from_raw = XKey::from_raw_seed(CurveAlgorithm::X25519, &raw).unwrap();
         let from_seed = XKey::from_seed(k.seed).unwrap();
         for x in [&from_raw, &from_seed] {
             assert_eq!(&*x.seed().unwrap(), k.seed);
@@ -257,8 +259,8 @@ fn seal_with_nonce_is_byte_identical_to_go() {
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[test]
 fn seal_and_open_round_trip() {
-    let alice = XKey::new();
-    let bob = XKey::default();
+    let alice = XKey::new(CurveAlgorithm::X25519).unwrap();
+    let bob = XKey::new(CurveAlgorithm::X25519).unwrap();
     let bob_public = XKey::from_public_key(&bob.public_key()).unwrap();
     let alice_public = XKey::from_public_key(&alice.public_key()).unwrap();
     for len in [0usize, 1, 16, 1000, 4096] {
@@ -276,14 +278,22 @@ fn seal_and_open_round_trip() {
     assert_ne!(alice.public_key(), bob.public_key());
 }
 
-/// Go nkeys v0.5.1's `CreateCurveKeys` makes X25519 keys (only the pull request's heads before
-/// the release defaulted to X-Wing). So do `XKey::new` and `XKey::default`, with or without
-/// `xkeys-pq`: 58- and 56-character strings, sealing xkv1.
+/// `XKey::new` and `XKey::from_raw_seed` with X25519 make X25519 keys, as Go nkeys main's
+/// `CreateCurveKeys(AlgX25519)` and `FromRawSeed(PrefixByteCurve, AlgX25519, …)` do, with or
+/// without `xkeys-pq`: 58- and 56-character strings, sealing xkv1. `algorithm()` and `id()` are
+/// there with `xkeys` alone.
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[test]
-fn new_makes_x25519_keys_as_go_v0_5_0_does() {
-    let peer = XKey::from_public_key(&XKey::new().public_key()).unwrap();
-    for key in [XKey::new(), XKey::default()] {
+fn x25519_constructors_make_x25519_keys() {
+    let peer =
+        XKey::from_public_key(&XKey::new(CurveAlgorithm::X25519).unwrap().public_key()).unwrap();
+    let raw = zeroize::Zeroizing::new([5u8; 32]);
+    for key in [
+        XKey::new(CurveAlgorithm::X25519).unwrap(),
+        XKey::from_raw_seed(CurveAlgorithm::X25519, &raw).unwrap(),
+        XKey::from_raw_seed(CurveAlgorithm::X25519, &raw[..]).unwrap(),
+        XKey::from_raw_seed(CurveAlgorithm::X25519, &raw.to_vec()).unwrap(),
+    ] {
         let seed = key.seed().unwrap();
         assert!(seed.starts_with("SX") && seed.len() == 58);
         assert!(!nats_nkeys::is_post_quantum_key(&seed));
@@ -292,11 +302,8 @@ fn new_makes_x25519_keys_as_go_v0_5_0_does() {
         let private = key.private_key().unwrap();
         assert!(private.starts_with('P') && private.len() == 56);
         assert_eq!(&key.seal(b"m", &peer).unwrap()[..4], b"xkv1");
-        #[cfg(feature = "xkeys-pq")]
-        {
-            assert_eq!(key.algorithm(), nats_nkeys::Algorithm::X25519);
-            assert_eq!(key.id(), public);
-        }
+        assert_eq!(key.algorithm(), CurveAlgorithm::X25519);
+        assert_eq!(key.id(), public);
     }
 }
 
@@ -402,10 +409,10 @@ fn from_seed_and_from_public_key_refuse_ed25519_keys() {
         "use XKey::from_public_key with the xkeys feature",
     );
     refused(
-        KeyPair::new_from_raw(KeyPairType::Curve, [1; 32]),
+        KeyPair::from_raw_seed(KeyPairType::Curve, SigningAlgorithm::Ed25519, &[1; 32]),
         "",
-        ErrorKind::IncorrectKeyType,
-        "use XKey::new or XKey::new_from_raw with the xkeys feature",
+        ErrorKind::InvalidAlgorithm,
+        "use XKey::new or XKey::from_raw_seed with the xkeys feature",
     );
 }
 
@@ -771,8 +778,8 @@ fn open_checks_the_payload_before_the_peer() {
 /// at R as if S had sealed it, as in Go nkeys v0.5.1 (`XKey::open`'s documentation says so).
 #[test]
 fn xkv1_boxes_reflect() {
-    let r = XKey::new_from_raw([0x11; 32]);
-    let s = XKey::new_from_raw([0x22; 32]);
+    let r = XKey::from_raw_seed(CurveAlgorithm::X25519, &[0x11; 32]).unwrap();
+    let s = XKey::from_raw_seed(CurveAlgorithm::X25519, &[0x22; 32]).unwrap();
     let s_public = XKey::from_public_key(&s.public_key()).unwrap();
     let sealed = r.seal_with_nonce(b"reflected", &s_public, [7; 24]).unwrap();
     assert_eq!(r.open(&sealed, &s_public).unwrap(), b"reflected");
@@ -786,8 +793,8 @@ fn seed_made_peers_are_never_refused() {
     for i in 0..200u8 {
         raw[0] = i;
         raw[31] = i.wrapping_mul(31);
-        let a = XKey::new_from_raw(raw);
-        let b = XKey::new_from_raw([i; 32]);
+        let a = XKey::from_raw_seed(CurveAlgorithm::X25519, &raw).unwrap();
+        let b = XKey::from_raw_seed(CurveAlgorithm::X25519, &[i; 32]).unwrap();
         let b_public = XKey::from_public_key(&b.public_key()).unwrap();
         let a_public = XKey::from_public_key(&a.public_key()).unwrap();
         let sealed = a.seal_with_nonce(b"m", &b_public, [i; 24]).unwrap();

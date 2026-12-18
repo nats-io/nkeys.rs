@@ -476,7 +476,7 @@ pub fn decode_seed(input: &[u8], raw: &mut [u8; 36]) -> Result<KeyPairType, Code
 // The role checks of the Ed25519 key pair. Each decides before any call into the signature
 // library, so these functions are what the key pair's refusals of curve keys rest on.
 
-/// The role check of the Ed25519 key pair's `new` and `new_from_raw`: a curve role is refused.
+/// The role check of the Ed25519 key pair's `new` and `from_raw_seed`: a curve role is refused.
 pub fn check_ed25519_role(role: &KeyPairType) -> Result<(), CodecError> {
     if is_ed25519_role(role) {
         Ok(())

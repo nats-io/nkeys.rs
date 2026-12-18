@@ -27,7 +27,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use nats_nkeys::{KeyPair, KeyPairType, decode_seed, from_public_key};
+use nats_nkeys::{KeyPair, KeyPairType, SigningAlgorithm, decode_seed, from_public_key};
 use serde_json::Value;
 
 const GO_VECTORS: &str = include_str!("data/go-vectors.json");
@@ -100,7 +100,12 @@ fn ed25519_keys_and_signatures() {
     let mut signatures = 0;
     for k in keys {
         let raw: [u8; 32] = unhex(str_of(k, "raw")).try_into().unwrap();
-        let kp = KeyPair::new_from_raw(role_type(str_of(k, "role")), raw).unwrap();
+        let kp = KeyPair::from_raw_seed(
+            role_type(str_of(k, "role")),
+            SigningAlgorithm::Ed25519,
+            &raw,
+        )
+        .unwrap();
         assert_eq!(&*kp.seed().unwrap(), str_of(k, "seed"));
         assert_eq!(kp.public_key(), str_of(k, "public_key"));
         let from_seed = KeyPair::from_seed(str_of(k, "seed")).unwrap();
@@ -121,7 +126,7 @@ fn ed25519_keys_and_signatures() {
 #[cfg(feature = "xkeys")]
 #[test]
 fn curve_keys_and_sealed_payloads() {
-    use nats_nkeys::XKey;
+    use nats_nkeys::{CurveAlgorithm, XKey};
     let go = go();
     let curves: Vec<XKey> = go["curve"]
         .as_array()
@@ -129,7 +134,7 @@ fn curve_keys_and_sealed_payloads() {
         .iter()
         .map(|c| {
             let raw: [u8; 32] = unhex(str_of(c, "raw")).try_into().unwrap();
-            let x = XKey::new_from_raw(raw);
+            let x = XKey::from_raw_seed(CurveAlgorithm::X25519, &raw).unwrap();
             assert_eq!(&*x.seed().unwrap(), str_of(c, "seed"));
             assert_eq!(x.public_key(), str_of(c, "public_key"));
             assert_eq!(&*x.private_key().unwrap(), str_of(c, "private_key"));

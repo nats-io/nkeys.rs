@@ -21,7 +21,7 @@
 use std::sync::OnceLock;
 
 use libfuzzer_sys::fuzz_target;
-use nats_nkeys::{Algorithm, XKey};
+use nats_nkeys::{CurveAlgorithm, XKey};
 
 struct Keys {
     receiver: XKey,
@@ -32,8 +32,8 @@ struct Keys {
 fn keys() -> &'static Keys {
     static KEYS: OnceLock<Keys> = OnceLock::new();
     KEYS.get_or_init(|| {
-        let receiver = XKey::from_raw_seed(Algorithm::XWingMlDsa44, &[1; 32]).unwrap();
-        let sender_key = XKey::from_raw_seed(Algorithm::XWingMlDsa44, &[2; 32]).unwrap();
+        let receiver = XKey::from_raw_seed(CurveAlgorithm::XWingMlDsa44, &[1; 32]).unwrap();
+        let sender_key = XKey::from_raw_seed(CurveAlgorithm::XWingMlDsa44, &[2; 32]).unwrap();
         let sender = XKey::from_public_key(&sender_key.public_key()).unwrap();
         let sealed = sender_key
             .seal_with_randomness(b"fuzz", &receiver, &[3; 64])

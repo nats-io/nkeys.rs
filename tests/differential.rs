@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 
 use nats_nkeys::error::Error;
-use nats_nkeys::{KeyPair, KeyPairType};
+use nats_nkeys::{KeyPair, KeyPairType, SigningAlgorithm};
 use sha2::{Digest, Sha256};
 use wasmcloud_nkeys as wc;
 
@@ -62,7 +62,8 @@ fn random_ed25519_keys_are_identical() {
     for i in 0..2000 {
         let (ours_role, wc_role) = &ROLES[i % ROLES.len()];
         let raw = s.bytes32();
-        let ours = KeyPair::new_from_raw(ours_role.clone(), raw).unwrap();
+        let ours =
+            KeyPair::from_raw_seed(ours_role.clone(), SigningAlgorithm::Ed25519, &raw).unwrap();
         let theirs = wc::KeyPair::new_from_raw(wc_role.clone(), raw).unwrap();
         let seed = ours.seed().unwrap();
         assert_eq!(&*seed, theirs.seed().unwrap());
@@ -94,12 +95,12 @@ fn random_ed25519_keys_are_identical() {
 #[cfg(all(feature = "xkeys", not(target_arch = "wasm32")))]
 #[test]
 fn random_curve_keys_seal_and_open_both_ways() {
-    use nats_nkeys::XKey;
+    use nats_nkeys::{CurveAlgorithm, XKey};
     let mut s = Stream::new("differential curve");
     let mut previous: Option<(XKey, wc::XKey)> = None;
     for i in 0..1000 {
         let raw = s.bytes32();
-        let ours = XKey::new_from_raw(raw);
+        let ours = XKey::from_raw_seed(CurveAlgorithm::X25519, &raw).unwrap();
         let theirs = wc::XKey::new_from_raw(raw);
         assert_eq!(&*ours.seed().unwrap(), theirs.seed().unwrap());
         assert_eq!(ours.public_key(), theirs.public_key());
@@ -140,10 +141,10 @@ fn random_curve_keys_seal_and_open_both_ways() {
 #[cfg(all(feature = "xkeys", not(target_arch = "wasm32")))]
 #[test]
 fn boxes_differ_for_a_peer_on_the_twist_and_low_order_peers_are_refused() {
-    use nats_nkeys::XKey;
     use nats_nkeys::error::ErrorKind;
+    use nats_nkeys::{CurveAlgorithm, XKey};
     let raw = Stream::new("differential twist").bytes32();
-    let ours = XKey::new_from_raw(raw);
+    let ours = XKey::from_raw_seed(CurveAlgorithm::X25519, &raw).unwrap();
     let theirs = wc::XKey::new_from_raw(raw);
     let seal_both = |peer: &str| {
         let a = ours.seal_with_nonce(b"m", &XKey::from_public_key(peer).unwrap(), [1; 24]);
@@ -408,7 +409,7 @@ fn inputs() -> Vec<(String, String)> {
     for i in 0..200 {
         let raw = s.bytes32();
         let (role, _) = &ROLES[i % ROLES.len()];
-        let kp = KeyPair::new_from_raw(role.clone(), raw).unwrap();
+        let kp = KeyPair::from_raw_seed(role.clone(), SigningAlgorithm::Ed25519, &raw).unwrap();
         let seed = kp.seed().unwrap().to_string();
         let public = kp.public_key();
         let curve = wc::XKey::new_from_raw(raw);

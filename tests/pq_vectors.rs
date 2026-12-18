@@ -23,9 +23,9 @@ use std::str::FromStr;
 use nats_nkeys::error::ErrorKind;
 use nats_nkeys::{
     Algorithm, CONTEXT_CLIENT_AUTH_NONCE_V1, CONTEXT_LEAF_AUTH_NONCE_V1,
-    CONTEXT_PROXY_AUTH_NONCE_V1, KeyKind, KeyPair, KeyPairType, MAX_CONTEXT_LENGTH, check_id,
-    check_public_key, decode_key, encode_public_key, encode_seed, id_from_public_key, is_valid_id,
-    is_valid_public_key, match_public_key_to_id,
+    CONTEXT_PROXY_AUTH_NONCE_V1, KeyKind, KeyPair, KeyPairType, MAX_CONTEXT_LENGTH,
+    SigningAlgorithm, check_id, check_public_key, decode_key, encode_public_key, encode_seed,
+    id_from_public_key, is_valid_id, is_valid_public_key, match_public_key_to_id,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -156,10 +156,10 @@ fn signing_key_pairs_and_deterministic_signatures() {
     for vec in v["vectors"].as_array().unwrap() {
         let name = str_of(vec, "name");
         let role = KeyPairType::from_str(str_of(vec, "role")).unwrap();
-        let alg = Algorithm::from_str(str_of(vec, "alg")).unwrap();
         if matches!(role, KeyPairType::Curve) {
             continue;
         }
+        let alg = SigningAlgorithm::from_str(str_of(vec, "alg")).unwrap();
         signing += 1;
         let raw_seed = unhex(str_of(vec, "raw_seed_hex"));
         let kp = KeyPair::from_seed(str_of(vec, "seed")).unwrap();
@@ -236,7 +236,7 @@ fn context_vectors() {
             .iter()
             .find(|c| **c == context)
             .unwrap_or_else(|| panic!("{name}: the context is one of Go's constants"));
-        let alg = Algorithm::from_str(str_of(vec, "alg")).unwrap();
+        let alg = SigningAlgorithm::from_str(str_of(vec, "alg")).unwrap();
         let public = str_of(vec, "public_key");
         let role = decode_key(public).unwrap().role().unwrap();
         let kp = KeyPair::from_raw_seed(role, alg, &unhex(str_of(vec, "raw_seed_hex"))).unwrap();
