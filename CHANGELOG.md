@@ -2,7 +2,7 @@
 
 All notable changes to nats-nkeys are recorded here.
 
-## Unreleased (0.2.0)
+## 0.2.0 (2026-12-21)
 
 Every constructor that makes a key takes its algorithm, and the crate picks none for the caller,
 as Go nkeys does on its main branch: the v1 API of
@@ -15,6 +15,8 @@ algorithm and take keys of every algorithm, as Go's `FromPublicKey` and `DecodeS
 This is a breaking release. 0.1.0 is superseded; it is not yanked, and a `"0.1"` requirement never
 resolves to 0.2. Key strings, seeds and signatures do not
 change: the same role, algorithm and raw seed give the same bytes as in 0.1 and as in Go.
+The credentials parsers are 0.1's: they do not yet read as Go nkeys main, whose `FindBlock` reads
+some malformed files differently.
 
 Added:
 

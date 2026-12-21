@@ -14,7 +14,7 @@ branch (see [Algorithms](#algorithms)).
 
 ```toml
 [dependencies]
-nats-nkeys = "0.1"
+nats-nkeys = "0.2"
 ```
 
 ```rust
@@ -47,7 +47,7 @@ fn main() -> Result<(), nats_nkeys::error::Error> {
 Ed25519-only build, without libcrux-ml-dsa:
 
 ```toml
-nats-nkeys = { version = "0.1", default-features = false }
+nats-nkeys = { version = "0.2", default-features = false }
 ```
 
 Cargo turns a feature on for every crate in a build: if any crate in the tree turns one on, every
@@ -150,7 +150,7 @@ need code changes:
 
 ```toml
 [dependencies]
-nkeys = { package = "nats-nkeys", version = "0.1" }
+nkeys = { package = "nats-nkeys", version = "0.2" }
 ```
 
 A crate whose API takes `nkeys`' own types still needs `nkeys`, since its `KeyPair` and this
@@ -256,6 +256,8 @@ fn main() -> Result<(), nats_nkeys::error::Error> {
   `parse_decorated_user_nkey` only user seeds.
 - The parsers take text: convert a file that is not UTF-8, such as one with a Latin-1 comment
   line, first.
+- They are 0.1's parsers. Go nkeys main now reads credentials with `FindBlock`, which reads some
+  malformed files differently; the crate does not follow it yet.
 
 The API documentation gives the rules and errors of each parser.
 
@@ -386,7 +388,7 @@ the string's length, rather than rely on these to refuse others, and should not 
 ## Curve keys: the `xkeys` feature
 
 ```toml
-nats-nkeys = { version = "0.1", features = ["xkeys"] }
+nats-nkeys = { version = "0.2", features = ["xkeys"] }
 ```
 
 `XKey` holds a curve (X25519) key pair, or the public half of one, and seals and opens payloads in
@@ -468,7 +470,7 @@ nats-nkeys' own 5.1.0 floor keeps 5.0.0 out of the tree.
 ## Post-quantum curve keys: the `xkeys-pq` feature
 
 ```toml
-nats-nkeys = { version = "0.1", features = ["xkeys-pq"] }
+nats-nkeys = { version = "0.2", features = ["xkeys-pq"] }
 ```
 
 `xkeys-pq` turns on `xkeys` and `pq`, and lets an `XKey` hold an X-Wing curve key, Go nkeys v0.5's
@@ -528,7 +530,7 @@ others. A sealed message is `xkv2`, the 1,120-byte encapsulation, then the AEAD 
 
 ```toml
 [dependencies]
-nats-nkeys = { version = "0.1", features = ["fips"] }   # or "aws-lc"
+nats-nkeys = { version = "0.2", features = ["fips"] }   # or "aws-lc"
 ```
 
 Exactly one library signs and verifies Ed25519 in a build: ed25519-dalek by default, or aws-lc-rs
