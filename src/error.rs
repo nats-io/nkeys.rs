@@ -47,8 +47,9 @@ pub enum ErrorKind {
     /// An encoded key is not the canonical encoding of any key.
     CodecFailure,
     /// The key is of the wrong type for the operation: a curve key where a signing key is
-    /// needed, or the reverse; a post-quantum key ID or private key where a public key is
-    /// needed, or a full post-quantum public key where an ID is; a key pair without a seed asked
+    /// needed, or the reverse; a post-quantum key ID, private key or seed where a public key is
+    /// needed, a post-quantum public key, ID or private key where a seed is needed, or a full
+    /// post-quantum public key where an ID is; a key pair without a seed asked
     /// for its seed; or a key of an unexpected role.
     IncorrectKeyType,
     /// A payload is not valid, or failed to decrypt.
@@ -60,15 +61,24 @@ pub enum ErrorKind {
     /// X25519 shared secret with this key: the check of RFC 7748 section 6.1, which every
     /// low-order point fails and no key made from a seed does.
     InvalidPeerKey,
-    /// A valid post-quantum key string, in the format of Go nkeys v0.5, given to a build of the
-    /// crate without the feature it needs: `pq` for an ML-DSA key, `xkeys-pq` for an X-Wing curve
-    /// key. [`is_post_quantum_key`](crate::is_post_quantum_key) tells such strings apart.
+    /// A post-quantum algorithm or key that is valid, given to a build of the crate without the
+    /// feature it needs: `pq` for ML-DSA, `xkeys-pq` for an X-Wing curve key. That is an ML-DSA
+    /// [`SigningAlgorithm`](crate::SigningAlgorithm) or the X-Wing
+    /// [`CurveAlgorithm`](crate::CurveAlgorithm) passed to a key constructor, or a valid
+    /// post-quantum key string, in the format of Go nkeys v0.5, passed to a function that makes a
+    /// key or checks one for this build: `KeyPair::from_seed`, `KeyPair::from_public_key`,
+    /// `XKey::from_seed`, `XKey::from_public_key`, `check_public_key` and the like. The
+    /// module-level `from_public_key` and `decode_seed` decode every algorithm in every build and
+    /// never give it. [`is_post_quantum_key`](crate::is_post_quantum_key) tells such strings
+    /// apart. An input that is wrong in every build is refused for that reason instead, whatever
+    /// the features.
     PostQuantumNotEnabled,
     /// The algorithm is not known, or is not one a key of this role may have, or not one the
-    /// operation supports: ML-DSA with the curve role, X25519 or X-Wing with a signing role, or
-    /// any post-quantum key given to the module-level `from_public_key` or `decode_seed`, which
-    /// take the 32-byte keys of Ed25519 and X25519 only (Go's `ErrInvalidAlgorithm` from
-    /// `Decode` and `DecodeSeed`).
+    /// operation supports: the curve role given to a signing key pair's constructor (curve keys
+    /// are `XKey`s), ML-DSA with the curve role, X25519 or X-Wing with a signing role (in a key
+    /// string or given to a constructor), or an [`Algorithm`](crate::Algorithm) of the other kind
+    /// converted to a [`SigningAlgorithm`](crate::SigningAlgorithm) or
+    /// [`CurveAlgorithm`](crate::CurveAlgorithm).
     InvalidAlgorithm,
     /// A signing context is longer than 255 bytes, the most FIPS 204 allows.
     InvalidContext,

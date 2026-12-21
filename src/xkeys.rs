@@ -30,6 +30,7 @@ use zeroize::Zeroizing;
 
 use crate::codec::{self, KeyPairType};
 use crate::error::{Error, ErrorKind};
+use crate::pqcodec::CurveAlgorithm;
 #[cfg(feature = "xkeys-pq")]
 use crate::pqcodec::{self, Algorithm, KeyKind};
 use crate::secret::{SecretString, secret_from_ascii};
@@ -80,28 +81,92 @@ impl fmt::Debug for XKey {
 }
 
 impl XKey {
-    /// Generates a curve key pair from the operating system's random number generator.
+    /// Generates a curve key pair of the given algorithm from the operating system's random
+    /// number generator. Go nkeys main's `CreateCurveKeys(alg)` (v0.5.1's
+    /// `CreatePairWithAlg(PrefixByteCurve, alg)`).
     ///
-    /// # Panics
+    /// The crate picks no algorithm for the caller, as Go nkeys main picks none. X25519 keys seal
+    /// in the xkv1 format and X-Wing keys in xkv2, and a key seals only to, and opens only from, a
+    /// key of its own algorithm, so pick the algorithm of the peers: [`CurveAlgorithm::X25519`] for
+    /// every released NATS server and client, X-Wing only when every peer has an X-Wing key (Go
+    /// nkeys v0.5.1 or later, or this crate with `xkeys-pq`). Neither runs in AWS-LC, whatever the
+    /// features.
     ///
-    /// If the operating system's random number generator fails.
+    /// The checks run in this order: the build, where X-Wing without the `xkeys-pq` feature (which
+    /// any crate in the build can turn on) is refused with
+    /// [`PostQuantumNotEnabled`](crate::error::ErrorKind::PostQuantumNotEnabled), naming the
+    /// feature; then the random number generator, which fails with
+    /// [`SignatureError`](crate::error::ErrorKind::SignatureError).
     ///
     /// Not available on wasm32-unknown-unknown, which has no random number generator; use
-    /// [`new_from_raw`](Self::new_from_raw) there.
+    /// [`from_raw_seed`](Self::from_raw_seed) there.
+    ///
+    /// ```
+    /// use nats_nkeys::{CurveAlgorithm, XKey};
+    ///
+    /// # fn main() -> Result<(), nats_nkeys::error::Error> {
+    /// let key = XKey::new(CurveAlgorithm::X25519)?;
+    /// assert_eq!(key.algorithm(), CurveAlgorithm::X25519);
+    /// # Ok(())
+    /// # }
+    /// ```
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new() -> Self {
+    pub fn new(alg: CurveAlgorithm) -> Result<Self> {
+        check_curve_algorithm_built(alg)?;
         let mut seed = Zeroizing::new([0u8; 32]);
-        if let Err(e) = getrandom::fill(&mut *seed) {
-            panic!("nkeys: cannot generate a curve key: {e}");
-        }
-        Self::from_checked_seed(seed)
+        getrandom::fill(&mut *seed).map_err(|_| {
+            err!(
+                SignatureError,
+                "the operating system's random number generator failed"
+            )
+        })?;
+        Self::from_raw_seed(alg, &seed)
     }
 
-    /// Builds a curve key pair from 32 bytes used as the X25519 secret key.
+    /// Builds a curve key pair of the given algorithm from a raw seed: the X25519 secret key, or
+    /// the X-Wing master seed. Go nkeys main's `FromRawSeed(PrefixByteCurve, alg, rawSeed)`.
+    /// Available on every target.
     ///
-    /// The bytes must come from a cryptographically secure random source.
-    pub fn new_from_raw(random_bytes: [u8; 32]) -> Self {
-        Self::from_checked_seed(Zeroizing::new(random_bytes))
+    /// The seed is borrowed, so it stays the caller's to wipe: `&[u8]`, `&[u8; 32]`, `&Vec<u8>`
+    /// and `&Zeroizing<[u8; 32]>` all go in as they are, without a copy. The crate copies it once,
+    /// into the key, where it is wiped on drop. The seed is raw bytes: a `&str` is taken as its
+    /// UTF-8 bytes, not decoded, so an encoded seed (`SX…`) goes to [`from_seed`](Self::from_seed)
+    /// instead. The bytes must come from a cryptographically secure random source, and a raw seed
+    /// belongs to one algorithm: derive a separate seed for each.
+    ///
+    /// The checks run in this order: the seed's length, which depends on the algorithm (32 bytes
+    /// for each today), else [`InvalidKeyLength`](crate::error::ErrorKind::InvalidKeyLength), as
+    /// Go's `ErrInvalidSeedLen`; then the build, as [`new`](Self::new) checks it.
+    pub fn from_raw_seed<S: AsRef<[u8]> + ?Sized>(alg: CurveAlgorithm, seed: &S) -> Result<Self> {
+        let raw = crate::raw_seed(seed.as_ref())?;
+        match alg {
+            CurveAlgorithm::X25519 => Ok(Self::from_checked_seed(wiped_copy(raw))),
+            #[cfg(feature = "xkeys-pq")]
+            CurveAlgorithm::XWingMlDsa44 => Ok(Self::from_xwing_master(wiped_copy(raw))),
+            #[cfg(not(feature = "xkeys-pq"))]
+            CurveAlgorithm::XWingMlDsa44 => Err(curve_algorithm_not_built(alg)),
+        }
+    }
+
+    /// The algorithm of this key: X25519, or with `xkeys-pq` X-Wing with ML-DSA-44. Go nkeys'
+    /// `Algorithm`. With `xkeys`, whatever the other features.
+    pub fn algorithm(&self) -> CurveAlgorithm {
+        match &self.inner {
+            Inner::X25519 { .. } => CurveAlgorithm::X25519,
+            #[cfg(feature = "xkeys-pq")]
+            Inner::XWing(_) => CurveAlgorithm::XWingMlDsa44,
+        }
+    }
+
+    /// The ID of the public key: the public key itself for X25519, and with `xkeys-pq` the hash
+    /// ID, `XPQW…` (60 characters), for X-Wing. Go nkeys' `ID`. With `xkeys`, whatever the other
+    /// features.
+    pub fn id(&self) -> String {
+        match &self.inner {
+            Inner::X25519 { .. } => self.public_key(),
+            #[cfg(feature = "xkeys-pq")]
+            Inner::XWing(key) => key.id(),
+        }
     }
 
     /// Builds a public-only curve key from an encoded curve public key, such as `XAB3…`, which
@@ -124,7 +189,7 @@ impl XKey {
         let source = crate::trim_key(source);
         #[cfg(feature = "xkeys-pq")]
         if pqcodec::looks_like_pq_public_key_or_id(source) {
-            let decoded = crate::mldsa::decode_kind(source, KeyKind::PublicKey)?;
+            let decoded = pqcodec::decode_kind(source, KeyKind::PublicKey)?;
             check_xwing(decoded.alg)?;
             let key = XWingKey::from_public_bytes(&decoded.payload)?;
             return Ok(XKey {
@@ -137,7 +202,7 @@ impl XKey {
         }
         let mut key = [0u8; 32];
         codec::decode_curve_public_key(source.as_bytes(), &mut key)
-            .map_err(|e| crate::public_key_error(e, source.len()))?;
+            .map_err(|e| crate::public_key_error(e, source.as_bytes()))?;
         Ok(XKey {
             inner: Inner::X25519 {
                 public: PublicKey::from(key),
@@ -160,7 +225,7 @@ impl XKey {
         let source = crate::trim_key(source);
         #[cfg(feature = "xkeys-pq")]
         if pqcodec::looks_like_pq_seed(source) {
-            let decoded = crate::mldsa::decode_kind(source, KeyKind::Seed)?;
+            let decoded = pqcodec::decode_kind(source, KeyKind::Seed)?;
             check_xwing(decoded.alg)?;
             let mut master = Zeroizing::new([0u8; 32]);
             master.copy_from_slice(&decoded.payload);
@@ -172,7 +237,7 @@ impl XKey {
         }
         let mut raw = Zeroizing::new([0u8; codec::RAW_SEED_LEN]);
         codec::decode_curve_seed(source.as_bytes(), &mut raw)
-            .map_err(|e| crate::seed_error(e, source.len()))?;
+            .map_err(|e| crate::seed_error(e, source.as_bytes()))?;
         let mut seed = Zeroizing::new([0u8; 32]);
         seed.copy_from_slice(&raw[2..34]);
         Ok(Self::from_checked_seed(seed))
@@ -419,65 +484,6 @@ impl XKey {
 #[cfg(feature = "xkeys-pq")]
 #[cfg_attr(docsrs, doc(cfg(feature = "xkeys-pq")))]
 impl XKey {
-    /// Generates a curve key pair of the given algorithm, X25519 or X-Wing with ML-DSA-44,
-    /// from the operating system's random number generator. Go nkeys'
-    /// `CreatePairWithAlg(PrefixByteCurve, alg)`.
-    ///
-    /// [`new`](Self::new) generates X25519 keys, as Go nkeys v0.5.1's `CreateCurveKeys` does.
-    /// Refuses a signing algorithm with
-    /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm), and fails with
-    /// [`SignatureError`](crate::error::ErrorKind::SignatureError) if the random number
-    /// generator fails.
-    ///
-    /// Not available on wasm32-unknown-unknown; use [`from_raw_seed`](Self::from_raw_seed)
-    /// there.
-    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_with_algorithm(alg: Algorithm) -> Result<Self> {
-        check_curve_algorithm(alg)?;
-        let mut seed = Zeroizing::new([0u8; 32]);
-        crate::fill_random(&mut seed[..])?;
-        Self::from_raw_seed(alg, &seed[..])
-    }
-
-    /// Builds a curve key pair of the given algorithm from a 32-byte seed: the X25519 secret
-    /// key, or the X-Wing master seed. Go nkeys' `FromRawSeedWithAlg(PrefixByteCurve, alg, seed)`.
-    ///
-    /// The bytes must come from a cryptographically secure random source. Refuses a signing
-    /// algorithm with [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm), and a seed
-    /// that is not 32 bytes with [`InvalidKeyLength`](crate::error::ErrorKind::InvalidKeyLength).
-    pub fn from_raw_seed(alg: Algorithm, seed: &[u8]) -> Result<Self> {
-        check_curve_algorithm(alg)?;
-        let seed: &[u8; 32] = seed.try_into().map_err(|_| {
-            err!(
-                InvalidKeyLength,
-                "expected a 32-byte seed, got {} bytes",
-                seed.len()
-            )
-        })?;
-        let seed = Zeroizing::new(*seed);
-        Ok(match alg {
-            Algorithm::XWingMlDsa44 => Self::from_xwing_master(seed),
-            _ => Self::from_checked_seed(seed),
-        })
-    }
-
-    /// The algorithm of this key: X25519 or X-Wing with ML-DSA-44.
-    pub fn algorithm(&self) -> Algorithm {
-        match &self.inner {
-            Inner::X25519 { .. } => Algorithm::X25519,
-            Inner::XWing(_) => Algorithm::XWingMlDsa44,
-        }
-    }
-
-    /// The ID of the public key: the public key itself for X25519, and the hash ID, `XPQW…`
-    /// (60 characters), for X-Wing. Go nkeys' `ID`.
-    pub fn id(&self) -> String {
-        match &self.inner {
-            Inner::X25519 { .. } => self.public_key(),
-            Inner::XWing(key) => key.id(),
-        }
-    }
-
     /// Seals `input` for `recipient` in the xkv2 format with the given 64 bytes of X-Wing
     /// encapsulation randomness (32 for ML-KEM-768, then the ephemeral X25519 secret), and the
     /// deterministic variant of ML-DSA for the sender's signature. The same keys, input and
@@ -551,17 +557,33 @@ fn xwing_peer<'a>(peer: &'a XKey, role: &str) -> Result<&'a XWingKey> {
     }
 }
 
-#[cfg(feature = "xkeys-pq")]
-fn check_curve_algorithm(alg: Algorithm) -> Result<()> {
-    if alg.is_curve() {
-        Ok(())
-    } else {
-        Err(err!(
-            InvalidAlgorithm,
-            "a curve key is X25519 or X-Wing with ML-DSA-44, not {}",
-            alg
-        ))
+/// The build check of [`XKey::new`], before it draws a seed: X-Wing needs `xkeys-pq`.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn check_curve_algorithm_built(alg: CurveAlgorithm) -> Result<()> {
+    match alg {
+        CurveAlgorithm::X25519 => Ok(()),
+        #[cfg(feature = "xkeys-pq")]
+        CurveAlgorithm::XWingMlDsa44 => Ok(()),
+        #[cfg(not(feature = "xkeys-pq"))]
+        CurveAlgorithm::XWingMlDsa44 => Err(curve_algorithm_not_built(alg)),
     }
+}
+
+/// The refusal of a curve-key algorithm this build cannot make: X-Wing without `xkeys-pq`.
+#[cfg(not(feature = "xkeys-pq"))]
+fn curve_algorithm_not_built(alg: CurveAlgorithm) -> Error {
+    err!(
+        PostQuantumNotEnabled,
+        "{} curve keys need the `xkeys-pq` feature, which this build of nats-nkeys does not have",
+        alg
+    )
+}
+
+/// A copy of a raw seed in a buffer wiped when dropped.
+fn wiped_copy(raw: &[u8; 32]) -> Zeroizing<[u8; 32]> {
+    let mut seed = Zeroizing::new([0u8; 32]);
+    seed.copy_from_slice(raw);
+    seed
 }
 
 /// The algorithm check of a decoded post-quantum string given to `XKey`: X-Wing only.
@@ -575,14 +597,6 @@ fn check_xwing(alg: Algorithm) -> Result<()> {
             "expected a curve key, got a {} key; use KeyPair",
             alg
         ))
-    }
-}
-
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-impl Default for XKey {
-    /// A new random curve key pair, as [`XKey::new`].
-    fn default() -> Self {
-        Self::new()
     }
 }
 

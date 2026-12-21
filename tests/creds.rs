@@ -16,8 +16,8 @@
 
 use nats_nkeys::error::{Error, ErrorKind};
 use nats_nkeys::{
-    KeyPair, KeyPairType, parse_decorated_jwt, parse_decorated_nkey, parse_decorated_user_nkey,
-    parse_key_file,
+    Algorithm, KeyPair, KeyPairType, SigningAlgorithm, parse_decorated_jwt, parse_decorated_nkey,
+    parse_decorated_user_nkey, parse_key_file,
 };
 
 // The credentials of Go nkeys' own creds test (creds_utils_test.go).
@@ -175,13 +175,20 @@ fn jwt_only_files() {
 
 #[test]
 fn seeds_of_other_roles() {
-    let account = KeyPair::new_from_raw(KeyPairType::Account, [1; 32]).unwrap();
-    let operator = KeyPair::new_from_raw(KeyPairType::Operator, [2; 32]).unwrap();
-    let server = KeyPair::new_from_raw(KeyPairType::Server, [3; 32]).unwrap();
-    let cluster = KeyPair::new_from_raw(KeyPairType::Cluster, [4; 32]).unwrap();
+    let account =
+        KeyPair::from_raw_seed(KeyPairType::Account, SigningAlgorithm::Ed25519, &[1; 32]).unwrap();
+    let operator =
+        KeyPair::from_raw_seed(KeyPairType::Operator, SigningAlgorithm::Ed25519, &[2; 32]).unwrap();
+    let server =
+        KeyPair::from_raw_seed(KeyPairType::Server, SigningAlgorithm::Ed25519, &[3; 32]).unwrap();
+    let cluster =
+        KeyPair::from_raw_seed(KeyPairType::Cluster, SigningAlgorithm::Ed25519, &[4; 32]).unwrap();
     // A curve seed, built by hand so the test runs without the xkeys feature.
     let curve = "SXAACAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAN4QM";
-    assert_eq!(nats_nkeys::decode_seed(curve).unwrap(), (23 << 3, [1; 32]));
+    assert_eq!(
+        nats_nkeys::decode_seed(curve).unwrap(),
+        (23 << 3, Algorithm::X25519, vec![1; 32])
+    );
 
     for kp in [&account, &operator] {
         let seed = kp.seed().unwrap();
@@ -302,7 +309,8 @@ fn decoration_lines_need_three_dashes_at_each_end() {
 
 #[test]
 fn key_files() {
-    let account = KeyPair::new_from_raw(KeyPairType::Account, [5; 32]).unwrap();
+    let account =
+        KeyPair::from_raw_seed(KeyPairType::Account, SigningAlgorithm::Ed25519, &[5; 32]).unwrap();
     let account_public = account.public_key();
     let curve_public = "XCCSB4AJREYKOVDURN65ZNB665NA3PZ2BUTDQGXU5OSKTDVKTNHGULRF";
     for (contents, key) in [
@@ -522,7 +530,8 @@ fn key_files_trim_the_same_whether_read_from_text_or_disk() {
 /// usable (an account seed) and the jwt package's is, so it returns the user seed.
 #[test]
 fn go_nkeys_reading_comes_before_the_jwt_package() {
-    let account = KeyPair::new_from_raw(KeyPairType::Account, [6; 32]).unwrap();
+    let account =
+        KeyPair::from_raw_seed(KeyPairType::Account, SigningAlgorithm::Ed25519, &[6; 32]).unwrap();
     let account_seed = account.seed().unwrap();
     let contents = format!(
         "-----BEGIN NATS USER JWT-----\n{JWT}\n------END NATS USER JWT------\n\n{}\n\n\
@@ -751,7 +760,8 @@ fn trimmed_reading_needs_a_closing_line() {
     // An account seed line, then a JWT block and a user seed block, each value line indented.
     // With closing lines, the trimmed reading's second block is the user seed. Without, that
     // reading has no block, and its seed is the first seed line, the account seed.
-    let account = KeyPair::new_from_raw(KeyPairType::Account, [7; 32]).unwrap();
+    let account =
+        KeyPair::from_raw_seed(KeyPairType::Account, SigningAlgorithm::Ed25519, &[7; 32]).unwrap();
     let account_seed = account.seed().unwrap();
     let file = |close: &str| {
         format!(

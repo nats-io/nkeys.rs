@@ -27,7 +27,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use nats_nkeys::{KeyPair, KeyPairType, decode_seed, from_public_key};
+use nats_nkeys::{KeyPair, KeyPairType, SigningAlgorithm, decode_seed, from_public_key};
 use serde_json::Value;
 
 const GO_VECTORS: &str = include_str!("data/go-vectors.json");
@@ -100,7 +100,12 @@ fn ed25519_keys_and_signatures() {
     let mut signatures = 0;
     for k in keys {
         let raw: [u8; 32] = unhex(str_of(k, "raw")).try_into().unwrap();
-        let kp = KeyPair::new_from_raw(role_type(str_of(k, "role")), raw).unwrap();
+        let kp = KeyPair::from_raw_seed(
+            role_type(str_of(k, "role")),
+            SigningAlgorithm::Ed25519,
+            &raw,
+        )
+        .unwrap();
         assert_eq!(&*kp.seed().unwrap(), str_of(k, "seed"));
         assert_eq!(kp.public_key(), str_of(k, "public_key"));
         let from_seed = KeyPair::from_seed(str_of(k, "seed")).unwrap();
@@ -121,7 +126,7 @@ fn ed25519_keys_and_signatures() {
 #[cfg(feature = "xkeys")]
 #[test]
 fn curve_keys_and_sealed_payloads() {
-    use nats_nkeys::XKey;
+    use nats_nkeys::{CurveAlgorithm, XKey};
     let go = go();
     let curves: Vec<XKey> = go["curve"]
         .as_array()
@@ -129,7 +134,7 @@ fn curve_keys_and_sealed_payloads() {
         .iter()
         .map(|c| {
             let raw: [u8; 32] = unhex(str_of(c, "raw")).try_into().unwrap();
-            let x = XKey::new_from_raw(raw);
+            let x = XKey::from_raw_seed(CurveAlgorithm::X25519, &raw).unwrap();
             assert_eq!(&*x.seed().unwrap(), str_of(c, "seed"));
             assert_eq!(x.public_key(), str_of(c, "public_key"));
             assert_eq!(&*x.private_key().unwrap(), str_of(c, "private_key"));
@@ -235,7 +240,9 @@ fn parsing_agrees_with_go_but_for_the_deliberate_classes() {
                 go: go_result(fpk, &["public_key", "key"]),
                 // Go answers the canonical string of the key it decoded: the input without the
                 // whitespace around it.
-                ours: decoded_public.map(|(_, key)| format!("{} {}", input.trim(), hex(&key))),
+                ours: decoded_public
+                    .as_ref()
+                    .map(|(_, _, key)| format!("{} {}", input.trim(), hex(key))),
             },
             Pair {
                 op: "from_public_key role",
@@ -243,7 +250,7 @@ fn parsing_agrees_with_go_but_for_the_deliberate_classes() {
                     .as_bool()
                     .unwrap()
                     .then(|| role_byte(str_of(fpk, "role")).to_string()),
-                ours: decoded_public.map(|(role, _)| role.to_string()),
+                ours: decoded_public.as_ref().map(|(role, _, _)| role.to_string()),
             },
             Pair {
                 op: "decode_seed",
@@ -254,7 +261,7 @@ fn parsing_agrees_with_go_but_for_the_deliberate_classes() {
                         str_of(&case["decode_seed"], "key")
                     )
                 }),
-                ours: decoded_seed.map(|(role, key)| format!("{role} {}", hex(&key))),
+                ours: decoded_seed.map(|(role, _, key)| format!("{role} {}", hex(&key))),
             },
         ];
         // A curve seed gives a key pair only through XKey, under the xkeys feature.
@@ -398,7 +405,7 @@ fn malformed_curve_peers() {
         #[cfg(feature = "xkeys")]
         let ours = nats_nkeys::XKey::from_public_key(peer).is_ok();
         #[cfg(not(feature = "xkeys"))]
-        let ours = nats_nkeys::from_public_key(peer).is_ok_and(|(prefix, _)| prefix == 23 << 3);
+        let ours = nats_nkeys::from_public_key(peer).is_ok_and(|(prefix, _, _)| prefix == 23 << 3);
         match (go_accepts, ours) {
             (true, true) => {}
             (false, false) => refused_by_both += 1,

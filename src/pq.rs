@@ -12,13 +12,14 @@
 // limitations under the License.
 
 //! The post-quantum API of the top level, under the `pq` feature: the signing contexts, the
-//! key pair's algorithm-aware methods, and the module-level functions on key strings and IDs.
+//! key pair's methods that take one, and the module-level functions on key strings and IDs. The
+//! key pair's constructors, `algorithm` and `id` are in every build, in `lib.rs`.
 
 use crate::codec::KeyPairType;
 use crate::error::Error;
 use crate::pqcodec::{self, Algorithm, DecodedKey, KeyKind};
 use crate::secret::{SecretString, secret_from_ascii};
-use crate::{KeyPair, Result, ed25519, err, mldsa};
+use crate::{KeyPair, Result, err, mldsa};
 
 // ---------------------------------------------------------------------------------------------
 // Signing contexts
@@ -42,73 +43,6 @@ pub const CONTEXT_PROXY_AUTH_NONCE_V1: &[u8] = b"NATS proxy auth nonce v1";
 // The key pair
 
 impl KeyPair {
-    /// Generates a key pair of the given role and algorithm from the operating system's random
-    /// number generator. Go nkeys' `CreatePairWithAlg`.
-    ///
-    /// The algorithm is Ed25519, ML-DSA-44, ML-DSA-65 or ML-DSA-87. A role and algorithm that do
-    /// not go together (the curve role with a signing algorithm, or a curve algorithm with a
-    /// signing role) are refused with
-    /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm); the curve role with a
-    /// curve algorithm, which only an `XKey` holds, with
-    /// [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType). (`KeyPair::new` refuses
-    /// the curve role with `IncorrectKeyType`, since it takes no algorithm.) Fails with
-    /// [`SignatureError`](crate::error::ErrorKind::SignatureError) if the random number generator
-    /// fails.
-    ///
-    /// [`new`](Self::new) and the `new_user` family generate Ed25519 keys, as Go nkeys v0.5.1's
-    /// `CreatePair` and `CreateUser` family do.
-    ///
-    /// Not available on wasm32-unknown-unknown; use [`from_raw_seed`](Self::from_raw_seed)
-    /// there.
-    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new_with_algorithm(kp_type: KeyPairType, alg: Algorithm) -> Result<KeyPair> {
-        check_signing_algorithm(&kp_type, alg)?;
-        match alg {
-            Algorithm::Ed25519 => ed25519::KeyPair::new(kp_type).map(KeyPair::Ed25519),
-            _ => mldsa::KeyPair::new(kp_type, alg).map(KeyPair::MlDsa),
-        }
-    }
-
-    /// Builds a key pair of the given role and algorithm from a 32-byte seed. Go nkeys'
-    /// `FromRawSeedWithAlg`.
-    ///
-    /// The bytes must come from a cryptographically secure random source. Refuses a seed that
-    /// is not 32 bytes with [`InvalidKeyLength`](crate::error::ErrorKind::InvalidKeyLength),
-    /// and a role and algorithm as [`new_with_algorithm`](Self::new_with_algorithm) does.
-    pub fn from_raw_seed(kp_type: KeyPairType, alg: Algorithm, seed: &[u8]) -> Result<KeyPair> {
-        check_signing_algorithm(&kp_type, alg)?;
-        match alg {
-            Algorithm::Ed25519 => {
-                let seed: [u8; 32] = seed.try_into().map_err(|_| {
-                    err!(
-                        InvalidKeyLength,
-                        "expected a 32-byte seed, got {} bytes",
-                        seed.len()
-                    )
-                })?;
-                ed25519::KeyPair::new_from_raw(kp_type, seed).map(KeyPair::Ed25519)
-            }
-            _ => mldsa::KeyPair::from_raw_seed(kp_type, alg, seed).map(KeyPair::MlDsa),
-        }
-    }
-
-    /// The algorithm of this key pair.
-    pub fn algorithm(&self) -> Algorithm {
-        match self {
-            KeyPair::Ed25519(_) => Algorithm::Ed25519,
-            KeyPair::MlDsa(kp) => kp.algorithm(),
-        }
-    }
-
-    /// The ID of this key pair's public key: the public key itself for Ed25519, and the hash ID,
-    /// such as `UPQ2…` (60 to 111 characters), for ML-DSA. Go nkeys' `ID`.
-    pub fn id(&self) -> String {
-        match self {
-            KeyPair::Ed25519(kp) => kp.public_key(),
-            KeyPair::MlDsa(kp) => kp.id(),
-        }
-    }
-
     /// Signs `input` under a FIPS 204 context of up to 255 bytes, such as
     /// [`CONTEXT_CLIENT_AUTH_NONCE_V1`]. Go nkeys' `SignWithContext`.
     ///
@@ -157,23 +91,6 @@ fn check_ed25519_context(context: &[u8]) -> Result<()> {
     }
 }
 
-/// The role and algorithm check of the key pair's constructors: they must go together, and the
-/// algorithm must be a signing one.
-fn check_signing_algorithm(kp_type: &KeyPairType, alg: Algorithm) -> Result<()> {
-    if !alg.allows_role(kp_type) {
-        return Err(err!(
-            InvalidAlgorithm,
-            "keys of the {} role cannot be {}",
-            crate::role_name(kp_type),
-            alg
-        ));
-    }
-    if alg.is_curve() {
-        return Err(curve_key_refused());
-    }
-    Ok(())
-}
-
 fn curve_key_refused() -> Error {
     err!(
         IncorrectKeyType,
@@ -183,7 +100,7 @@ fn curve_key_refused() -> Error {
 
 /// [`KeyPair::from_seed`] for a string of the length of a post-quantum seed.
 pub(crate) fn key_pair_from_pq_seed(source: &str) -> Result<KeyPair> {
-    let decoded = mldsa::decode_kind(source, KeyKind::Seed)?;
+    let decoded = pqcodec::decode_kind(source, KeyKind::Seed)?;
     if decoded.alg.is_curve() {
         return Err(curve_key_refused());
     }
@@ -192,7 +109,7 @@ pub(crate) fn key_pair_from_pq_seed(source: &str) -> Result<KeyPair> {
 
 /// [`KeyPair::from_public_key`] for a string of the length of a post-quantum public key or ID.
 pub(crate) fn key_pair_from_pq_public_key(source: &str) -> Result<KeyPair> {
-    let decoded = mldsa::decode_kind(source, KeyKind::PublicKey)?;
+    let decoded = pqcodec::decode_kind(source, KeyKind::PublicKey)?;
     if decoded.alg.is_curve() {
         return Err(curve_key_refused());
     }
@@ -275,32 +192,6 @@ pub fn encode_public_key(role: KeyPairType, alg: Algorithm, key: &[u8]) -> Resul
     pqcodec::encode_public_key(&role, alg, key).map_err(|e| e.to_error())
 }
 
-/// Decodes a full public key of any algorithm and checks its key material as Go nkeys'
-/// `FromPublicKey` does, and an Ed25519 key as the crate's own `from_public_key` does.
-pub(crate) fn pq_public_key(source: &str) -> Result<DecodedKey> {
-    let decoded = mldsa::decode_kind(source, KeyKind::PublicKey)?;
-    let valid = match decoded.alg {
-        Algorithm::Ed25519 => crate::decode_public_key_bytes(source.as_bytes()).is_ok(),
-        Algorithm::X25519 => true,
-        alg => pqcodec::pq_public_key_is_valid(alg, &decoded.payload),
-    };
-    if valid {
-        Ok(decoded)
-    } else {
-        Err(invalid_key_material(decoded.alg))
-    }
-}
-
-fn invalid_key_material(alg: Algorithm) -> Error {
-    match alg {
-        Algorithm::XWingMlDsa44 => err!(
-            VerifyError,
-            "not a valid X-Wing public key: its ML-KEM-768 part fails the modulus check"
-        ),
-        _ => ed25519::invalid_ed25519_key(),
-    }
-}
-
 /// The ID of an encoded full public key: the key itself for Ed25519 and X25519, and the hash ID
 /// for a post-quantum key. Go nkeys' `IDFromPublicKey`.
 ///
@@ -308,7 +199,7 @@ fn invalid_key_material(alg: Algorithm) -> Error {
 /// [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType) among them. Like the rest of
 /// the crate, and unlike Go, it refuses an Ed25519 key that is not a curve point.
 pub fn id_from_public_key(public: &str) -> Result<String> {
-    let decoded = pq_public_key(public)?;
+    let decoded = crate::checked_public_key(public)?;
     let role = decoded.role().expect("a public key has a role");
     Ok(pqcodec::id_of(&role, decoded.alg, &decoded.payload))
 }
@@ -341,11 +232,7 @@ fn decode_id(source: &str) -> Result<DecodedKey> {
             Ok(decoded)
         }
         (KeyKind::PublicKey, Algorithm::X25519) => Ok(decoded),
-        (kind, _) => Err(err!(
-            IncorrectKeyType,
-            "expected a key ID, got a {}",
-            mldsa::kind_noun(kind)
-        )),
+        _ => Err(pqcodec::wrong_kind(KeyKind::Id, &decoded)),
     }
 }
 

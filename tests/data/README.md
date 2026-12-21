@@ -89,7 +89,10 @@ accepted case the outputs: `role` (`letter` and `byte`), `key`, for a key pair `
 ### How the crate runs them
 
 `decode_public_key` and `decode_seed` go through the module-level `from_public_key` and
-`decode_seed` when the case has text, and the outcome is theirs; the codec core, which reads the
+`decode_seed` when the case has text, and the outcome is theirs, read as the classical
+specification reads it: the two also take post-quantum keys, as Go nkeys main's `FromPublicKey`
+and `DecodeSeed` do, and the harness counts a result of any algorithm but Ed25519 and X25519 as a
+refusal, so no case's verdict depends on the crate's features. The codec core, which reads the
 canonical string only, must give the same for the text without the whitespace around it, which
 the public functions trim as Go nkeys v0.5.0 does. A case with no text (bytes that are not UTF-8,
 which the `&str` API cannot take) goes through the core alone. A public key given as text also
@@ -114,9 +117,12 @@ then).
 ## Go nkeys' vectors
 
 `go-vectors.json` holds what Go nkeys computes, written by the generator in `govectors/`, whose
-`go.mod` pins the Go nkeys version, v0.5.1 (the file records it under `go_nkeys`), and the Go
-version, 1.27.0, which v0.5.1 needs (the file was written with Go 1.27.5). Every key and nonce comes from a fixed byte stream through Go
-nkeys' `*WithRand` functions, so the generator writes the same file byte for byte:
+`go.mod` pins the Go nkeys version, Go nkeys main at commit `b36ad38`, with the v1 API of
+[nats-io/nkeys#108](https://github.com/nats-io/nkeys/pull/108), merged but not yet tagged
+(pseudo-version `v0.5.2-0.20261218160348-b36ad3844727`, which the file records under
+`go_nkeys`), and the Go version, 1.27.0, which Go nkeys needs. Every key and nonce comes from a
+fixed byte stream through Go nkeys' `*WithRand` functions, so the generator writes the same file
+byte for byte:
 
 ```sh
 cd govectors && go run . > ../tests/data/go-vectors.json
@@ -126,8 +132,11 @@ CI writes it again and fails if the committed file differs. A weekly read-only w
 `.github/workflows/go-nkeys-drift.yml`, writes it with the latest Go nkeys release in a throwaway
 copy, runs `tests/go_vectors.rs` against that file (through `NATS_NKEYS_GO_VECTORS`), and fails,
 with the new version and the diff in its summary, if the file or any verdict changes; it opens
-no pull request and makes no commit. A maintainer then bumps the pin in `govectors/go.mod`,
-writes the file again and commits it. The file holds:
+no pull request and makes no commit. It asks for `@upgrade`, not `@latest`: from the
+pseudo-version pinned now, `@latest` would go back to v0.5.1, the latest tag, whose API the
+generator no longer compiles against, while `@upgrade` keeps the pin until a newer version, such
+as v1.0.0, is tagged. A maintainer then bumps the pin in `govectors/go.mod`, writes the file
+again and commits it. The file holds:
 
 - Ed25519 key pairs of every role: raw seed, seed, public key, private key, and signatures of
   seven messages (the crate offers no Ed25519 private key, so that field is not tested);
@@ -173,22 +182,35 @@ Two more left when the crate came to trim the whitespace around a key as v0.5.0 
 whose cases Go accepts all have their line ending before or after the key, and `non-alphabet`,
 whose case Go accepts, `seed-space`, has a space after the seed. Both now agree with Go.
 
+The pin moved from v0.5.1 to Go nkeys main (`86dd2f2`, the v1 API) with the generator changed
+only to the v1 signatures: an explicit algorithm to `CreatePairWithRand` (`AlgEd25519`),
+`CreateCurveKeysWithRand` (`AlgX25519`) and `Encode` (`AlgEd25519`, or `AlgX25519` for a curve
+key), and the algorithm that `Decode` and `DecodeSeed` now return, which the generator drops
+(every input it decodes is Ed25519 or X25519). The file written again differs from v0.5.1's in
+one line, `go_nkeys`: every key, signature, sealed payload and verdict is the same. It moved on to
+`b36ad38`, which adds [nats-io/nkeys#111](https://github.com/nats-io/nkeys/pull/111), a change
+to the END lines `DecorateBlock` writes in creds files; the file again differs in `go_nkeys` alone.
+
 ## Go nkeys' post-quantum vectors
 
 `go-pq-vectors.json` is a byte-for-byte copy of `testvectors/nkeys_pq_vectors.json` of Go nkeys
-v0.5.1, which follows v0.5.0, the release of Go nkeys' post-quantum pull request,
+main at commit `b36ad38`, the same file as at `86dd2f2`, the v1 API of
+[nats-io/nkeys#108](https://github.com/nats-io/nkeys/pull/108), merged but not yet tagged, which
+follows v0.5.0, the release of Go nkeys' post-quantum pull request,
 [nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101). It is not edited here; a newer
-release replaces it whole. v0.5.1
+version replaces it whole. v0.5.1
 ([nats-io/nkeys#107](https://github.com/nats-io/nkeys/pull/107)) removed the JWT context: the
 file's fourth context vector, `ml-dsa-87-jwt-v2`, became `ml-dsa-87-client-auth-nonce`; nothing
-else in the file changed but its `version`.
+else in the file changed but its `version`. Go nkeys main changed only its `version`, to 1.0.0,
+and each key vector's `alg_code`, Go's internal number for the algorithm, which v1 shifted up by
+one (`AlgUnknown` is now 0, Ed25519 1); no test reads `alg_code`.
 
 | | |
 |---|---|
 | File | `go-pq-vectors.json` |
-| Source | `testvectors/nkeys_pq_vectors.json` of Go nkeys v0.5.1 (nats-io/nkeys tag `v0.5.1`, commit `82be056ac753aff05510892fbd149a1da263d0d6`) |
-| `version` | 0.5.1 |
-| sha256 | `4c6b2619d9b4981776a23177732707e8b99470af8aa188604b977be5c54bfa32` |
+| Source | `testvectors/nkeys_pq_vectors.json` of Go nkeys main (nats-io/nkeys commit `b36ad384472770b6fdb1b560bb48d333ca5462eb`, pseudo-version `v0.5.2-0.20261218160348-b36ad3844727`; no tag) |
+| `version` | 1.0.0 |
+| sha256 | `fd65b41031f72bcb66781c8fbcbc2a410c6e3bf198ef798136177169ea0191aa` |
 | License | Apache License, Version 2.0, Copyright The NATS Authors |
 
 It holds ten key vectors (Ed25519, ML-DSA-44 of every signing role, ML-DSA-65, ML-DSA-87,

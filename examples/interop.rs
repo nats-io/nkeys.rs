@@ -46,7 +46,9 @@ mod cli {
     use std::io::Read;
     use std::process::ExitCode;
 
-    use nats_nkeys::{KeyPair, KeyPairType, SecretString, XKey, read_key_file};
+    use nats_nkeys::{
+        CurveAlgorithm, KeyPair, KeyPairType, SecretString, SigningAlgorithm, XKey, read_key_file,
+    };
 
     pub fn main() -> ExitCode {
         let args: Vec<String> = std::env::args().skip(1).collect();
@@ -196,23 +198,33 @@ mod cli {
                 .parse()
                 .map_err(|_| format!("unknown prefix type {kind:?}"))?,
         };
+        // The NATS CLI's `nats auth nkey gen` makes Ed25519 and X25519 keys, so this does too;
+        // the crate picks no algorithm, so it is named here.
         let key = match &a.entropy {
             // The NATS CLI reads the 32 seed bytes from the entropy source.
             Some(path) => {
-                let mut raw = [0u8; 32];
+                let mut raw = zeroize::Zeroizing::new([0u8; 32]);
                 std::fs::File::open(path)
-                    .and_then(|mut f| f.read_exact(&mut raw))
+                    .and_then(|mut f| f.read_exact(&mut raw[..]))
                     .map_err(|e| format!("could not use custom entropy source: {e}"))?;
-                let key = if role == KeyPairType::Curve {
-                    AnyKey::Curve(XKey::new_from_raw(raw))
+                if role == KeyPairType::Curve {
+                    AnyKey::Curve(
+                        XKey::from_raw_seed(CurveAlgorithm::X25519, &raw)
+                            .map_err(|e| e.to_string())?,
+                    )
                 } else {
-                    AnyKey::Ed25519(KeyPair::new_from_raw(role, raw).map_err(|e| e.to_string())?)
-                };
-                raw.fill(0);
-                key
+                    AnyKey::Ed25519(
+                        KeyPair::from_raw_seed(role, SigningAlgorithm::Ed25519, &raw)
+                            .map_err(|e| e.to_string())?,
+                    )
+                }
             }
-            None if role == KeyPairType::Curve => AnyKey::Curve(XKey::new()),
-            None => AnyKey::Ed25519(KeyPair::new(role).map_err(|e| e.to_string())?),
+            None if role == KeyPairType::Curve => {
+                AnyKey::Curve(XKey::new(CurveAlgorithm::X25519).map_err(|e| e.to_string())?)
+            }
+            None => AnyKey::Ed25519(
+                KeyPair::new(role, SigningAlgorithm::Ed25519).map_err(|e| e.to_string())?,
+            ),
         };
         // The seed goes from its wiped string into a buffer that is wiped too.
         let seed = key.seed()?;

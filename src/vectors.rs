@@ -26,6 +26,12 @@
 //! | `encode_seed` | the core's `encode_seed` |
 //! | `decode_typed`, `encode_typed` | the core's base32 and CRC, framed by [`typed_decode`] and [`typed_encode`] below |
 //!
+//! The specification is the classical one: its `decode_public_key` and `decode_seed` accept
+//! Ed25519 and X25519 keys only. The module-level `from_public_key` and `decode_seed` also take
+//! post-quantum keys, as Go nkeys main's `FromPublicKey` and `DecodeSeed` do; the harness refuses
+//! what they give for any other algorithm (`classical`), as the conformance kit's Go check does,
+//! so every case keeps its verdict.
+//!
 //! The deviation list is `tests/data/deviations.txt` and the not-offered list
 //! `tests/data/not-offered.txt`, with `tests/data/not-offered-without-xkeys.txt` added when the
 //! crate is built without `xkeys`.
@@ -36,8 +42,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::codec::{self, KeyPairType};
-use crate::error::ErrorKind;
-use crate::{KeyPair, decode_public_key_bytes, decode_seed_bytes};
+use crate::error::{Error, ErrorKind};
+use crate::{Algorithm, KeyPair, decode_public_key_bytes, decode_seed_bytes};
 
 const VECTORS: &str = include_str!("../tests/data/nkeys-vectors.json");
 const PROVENANCE: &str = include_str!("../tests/data/README.md");
@@ -136,6 +142,16 @@ fn typed_encode(prefix: u8, payload: &[u8]) -> String {
     String::from_utf8(out).expect("base32 is ASCII")
 }
 
+/// What a module-level decoder gives, as the classical specification reads it: the prefix byte
+/// and the key bytes of an Ed25519 or X25519 key, and `None`, a refusal, for any other algorithm
+/// or an error.
+fn classical(result: Result<(u8, Algorithm, Vec<u8>), Error>) -> Option<(u8, Vec<u8>)> {
+    match result {
+        Ok((byte, Algorithm::Ed25519 | Algorithm::X25519, key)) => Some((byte, key)),
+        _ => None,
+    }
+}
+
 fn decoded(byte: u8, key: &[u8]) -> Outcome {
     Outcome::Decoded {
         letter: letter_of(byte),
@@ -149,7 +165,7 @@ fn decoded(byte: u8, key: &[u8]) -> Outcome {
 /// fails the run whatever the lists say.
 ///
 /// A case with text runs through the public API, which trims the whitespace around a key as Go
-/// nkeys v0.5.1 does, and its outcome is the API's; the codec core, which reads the canonical
+/// nkeys does, and its outcome is the API's; the codec core, which reads the canonical
 /// string only, must give the same on the trimmed text. A case without text (bytes that are not
 /// UTF-8, which the API cannot take) runs through the core alone.
 fn run(case: &Value) -> Result<Outcome, String> {
@@ -162,8 +178,13 @@ fn run(case: &Value) -> Result<Outcome, String> {
         "decode_public_key" => {
             let by_bytes = decode_public_key_bytes(core_input);
             if let Some(text) = text {
-                let by_text = crate::from_public_key(text);
-                if by_text.as_ref().ok() != by_bytes.as_ref().ok() {
+                let by_text = classical(crate::from_public_key(text));
+                if by_text
+                    != by_bytes
+                        .as_ref()
+                        .ok()
+                        .map(|(byte, key)| (*byte, key.to_vec()))
+                {
                     return Err(
                         "from_public_key disagrees with the core on the trimmed text".into(),
                     );
@@ -222,14 +243,17 @@ fn run(case: &Value) -> Result<Outcome, String> {
         }
         "decode_seed" => {
             let by_bytes = decode_seed_bytes(core_input);
-            if let Some(text) = text {
-                let by_text = crate::decode_seed(text);
-                if by_text.as_ref().ok() != by_bytes.as_ref().ok() {
-                    return Err("decode_seed disagrees with the core on the trimmed text".into());
-                }
+            if let Some(text) = text
+                && classical(crate::decode_seed(text))
+                    != by_bytes
+                        .as_ref()
+                        .ok()
+                        .map(|(byte, _, seed)| (*byte, seed.clone()))
+            {
+                return Err("decode_seed disagrees with the core on the trimmed text".into());
             }
             match by_bytes {
-                Ok((byte, seed)) => decoded(byte, &seed),
+                Ok((byte, _, seed)) => decoded(byte, &seed),
                 Err(_) => Outcome::Reject,
             }
         }
@@ -248,15 +272,21 @@ fn run(case: &Value) -> Result<Outcome, String> {
                         return Err("XKey::from_seed does not refuse an Ed25519 seed".into());
                     }
                     let seed = kp.seed().map_err(|e| e.to_string())?;
-                    let (byte, raw_seed) = crate::decode_seed(&seed).map_err(|e| e.to_string())?;
+                    let (byte, alg, raw_seed) =
+                        crate::decode_seed(&seed).map_err(|e| e.to_string())?;
                     if seed.as_str() != crate::trim_key(text) {
                         return Err("seed() does not give back the seed".into());
                     }
                     let public = kp.public_key();
-                    let (public_byte, public_raw) =
+                    let (public_byte, public_alg, public_raw) =
                         crate::from_public_key(&public).map_err(|e| e.to_string())?;
                     if public_byte != byte {
                         return Err("public key role differs from seed role".into());
+                    }
+                    if (alg, public_alg) != (Algorithm::Ed25519, Algorithm::Ed25519) {
+                        return Err(
+                            "an Ed25519 key pair's seed or key decodes as another algorithm".into(),
+                        );
                     }
                     if kp.key_pair_type() != KeyPairType::try_from(byte).unwrap() {
                         return Err("key_pair_type differs from the seed's role".into());
@@ -326,11 +356,15 @@ fn curve_key_pair(text: &str) -> Result<Outcome, String> {
     if seed.as_str() != crate::trim_key(text) {
         return Err("XKey::seed() does not give back the seed".into());
     }
-    let (byte, raw_seed) = crate::decode_seed(&seed).map_err(|e| e.to_string())?;
+    let (byte, alg, raw_seed) = crate::decode_seed(&seed).map_err(|e| e.to_string())?;
     let public = x.public_key();
-    let (public_byte, public_raw) = crate::from_public_key(&public).map_err(|e| e.to_string())?;
+    let (public_byte, public_alg, public_raw) =
+        crate::from_public_key(&public).map_err(|e| e.to_string())?;
     if public_byte != byte || x.key_pair_type() != KeyPairType::Curve {
         return Err("XKey's role is not curve".into());
+    }
+    if (alg, public_alg) != (Algorithm::X25519, Algorithm::X25519) {
+        return Err("an X25519 key's seed or key decodes as another algorithm".into());
     }
     Ok(Outcome::Decoded {
         letter: letter_of(byte),

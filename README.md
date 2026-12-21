@@ -7,19 +7,21 @@
 
 NATS nkeys for Rust: the Ed25519 and ML-DSA identities NATS uses for authentication, and the nkeys
 string encoding of their seeds and public keys. It is ported from the reference implementation,
-[Go nkeys](https://github.com/nats-io/nkeys), and keeps the API of the
-[`nkeys`](https://crates.io/crates/nkeys) crate, so moving to it is mostly a rename.
+[Go nkeys](https://github.com/nats-io/nkeys), and keeps most of the API of the
+[`nkeys`](https://crates.io/crates/nkeys) crate. Every constructor that makes a key takes its
+algorithm: the crate picks none for the caller, as Go nkeys' constructors pick none on its main
+branch (see [Algorithms](#algorithms)).
 
 ```toml
 [dependencies]
-nats-nkeys = "0.1"
+nats-nkeys = "0.2"
 ```
 
 ```rust
-use nats_nkeys::KeyPair;
+use nats_nkeys::{KeyPair, SigningAlgorithm};
 
 fn main() -> Result<(), nats_nkeys::error::Error> {
-    let user = KeyPair::new_user();
+    let user = KeyPair::new_user(SigningAlgorithm::Ed25519)?;
     let sig = user.sign(b"nonce")?;
     user.verify(b"nonce", &sig)?;
 
@@ -45,7 +47,7 @@ fn main() -> Result<(), nats_nkeys::error::Error> {
 Ed25519-only build, without libcrux-ml-dsa:
 
 ```toml
-nats-nkeys = { version = "0.1", default-features = false }
+nats-nkeys = { version = "0.2", default-features = false }
 ```
 
 Cargo turns a feature on for every crate in a build: if any crate in the tree turns one on, every
@@ -70,15 +72,48 @@ CRC-16. Post-quantum keys are longer (see
 A `KeyPair` holds Ed25519 keys and, with `pq`, ML-DSA keys. It refuses a curve seed or public key
 rather than read it as a signing key; curve keys are `XKey`s.
 
+### Algorithms
+
+Every constructor that makes a key takes its algorithm, and the crate picks none: a default would
+have to change some day, and the same code would then make keys that released clients cannot
+load. Go nkeys removed its defaults too, on its main branch: the v1 API of
+[nats-io/nkeys#108](https://github.com/nats-io/nkeys/pull/108), merged on 2026-12-16 and not yet
+tagged. No v1.0.0 is released, and v0.5.1, the latest release, still defaults to Ed25519 and
+X25519; "Go nkeys main" below means that branch. A `KeyPair` constructor takes a
+`SigningAlgorithm` (`Ed25519`, `MlDsa44`, `MlDsa65`, `MlDsa87`), and an `XKey` constructor a
+`CurveAlgorithm` (`X25519`, `XWingMlDsa44`), so a curve algorithm for a signing key, or the
+reverse, does not compile. `Algorithm`, any of the six, is what the decoders report; `From` and
+`TryFrom` convert between it and the two. None of them has a default.
+
+- `SigningAlgorithm::Ed25519` and `CurveAlgorithm::X25519` make keys that every released NATS
+  server and client loads. The examples here use them.
+- A key in a trust chain can take its issuer's algorithm, as Go's guide recommends:
+  `KeyPair::new_user(account.algorithm())`. `algorithm()` is there in every build.
+- ML-DSA and X-Wing keys load only where every peer takes post-quantum keys: Go nkeys v0.5.1 or
+  later, or this crate, and nats-server v2.15.4 or later. Go nkeys main's `nk` tool generates
+  them by default (v0.5.1's `nk` generates Ed25519 and X25519); this crate follows Go's library,
+  which on main has no default.
+- Under `fips`, only Ed25519 signs and verifies in AWS-LC's FIPS code line (see
+  [Signing with AWS-LC](#signing-with-aws-lc-the-aws-lc-and-fips-features)).
+
+Every variant exists in every build. An ML-DSA algorithm in a build without `pq`, or X-Wing
+without `xkeys-pq`, compiles, and the constructor refuses it at run time with
+`ErrorKind::PostQuantumNotEnabled`, naming the feature: Cargo unifies features, so a variant that
+existed only when some crate in the build turned a feature on would break code whenever that crate
+changed. A constructor checks the role first (`InvalidAlgorithm` for `KeyPairType::Curve` given to
+a `KeyPair`, as Go's `ErrInvalidAlgorithm`), then a raw seed's length (`InvalidKeyLength`), then
+the build, then the random number generator (`SignatureError`).
+
 Every build recognizes the post-quantum strings of Go nkeys v0.5.1 (`SUPQ2…` seeds, `UPQ2…`
 public keys, `XPQW…` curve keys), with or without `pq`: `is_post_quantum_key` tells them apart,
 `parse_key_file` finds them, and `parse_decorated_jwt` never returns a post-quantum seed or
 private key as a JWT. `algorithm` and `prefix` read the `Algorithm` and prefix byte of any key
-string from its header, as Go's `Algorithm` and `Prefix` do. A build without `pq` refuses a valid
-ML-DSA key in `KeyPair::from_seed` and `KeyPair::from_public_key` (and one without `xkeys-pq` an
-X-Wing key in `XKey::from_seed` and `XKey::from_public_key`) with
-`ErrorKind::PostQuantumNotEnabled`, whose message names the feature, rather than as a malformed
-key.
+string from its header, as Go's `Algorithm` and `Prefix` do, and the module-level `decode_seed`
+and `from_public_key` decode a seed or full public key of any algorithm, as Go's `DecodeSeed` and
+`FromPublicKey` do. A build without `pq` refuses a valid ML-DSA key in `KeyPair::from_seed` and
+`KeyPair::from_public_key` (and one without `xkeys-pq` an X-Wing key in `XKey::from_seed` and
+`XKey::from_public_key`) with `ErrorKind::PostQuantumNotEnabled`, whose message names the
+feature, rather than as a malformed key.
 
 ## Strict parsing
 
@@ -115,7 +150,7 @@ need code changes:
 
 ```toml
 [dependencies]
-nkeys = { package = "nats-nkeys", version = "0.1" }
+nkeys = { package = "nats-nkeys", version = "0.2" }
 ```
 
 A crate whose API takes `nkeys`' own types still needs `nkeys`, since its `KeyPair` and this
@@ -125,10 +160,14 @@ which both crates parse: `nkeys::KeyPair::from_seed(&key_pair.seed()?)`.
 
 | `nkeys` 0.4 | `nats-nkeys` |
 |---|---|
-| `KeyPair::new(kp_type) -> KeyPair` | `-> Result<KeyPair>`; refuses `KeyPairType::Curve` |
-| `KeyPair::new_from_raw(KeyPairType::Curve, …)` gave an Ed25519 key with an `X` prefix | refused |
+| `KeyPair::new(kp_type) -> KeyPair` | `KeyPair::new(kp_type, alg) -> Result<KeyPair>`, with `SigningAlgorithm::Ed25519` for 0.4's keys; refuses `KeyPairType::Curve` |
+| `KeyPair::new_user() -> KeyPair`, and `new_account`, `new_operator`, `new_cluster`, `new_server` | take the algorithm and return `Result<KeyPair>`: `KeyPair::new_user(SigningAlgorithm::Ed25519)?` |
+| `KeyPair::new_from_raw(kp_type, [u8; 32])` | `KeyPair::from_raw_seed(kp_type, SigningAlgorithm::Ed25519, &seed)`, which borrows the seed |
+| `KeyPair::new_from_raw(KeyPairType::Curve, …)` gave an Ed25519 key with an `X` prefix | refused with `InvalidAlgorithm` |
 | `KeyPair::from_seed("SX…")` gave a wrong Ed25519 key | refused: curve keys are `XKey`s |
 | `KeyPair::from_public_key("X…")` read an X25519 key as Ed25519 | refused |
+| `from_public_key(s) -> Result<(u8, [u8; 32])>` | `-> Result<(u8, Algorithm, Vec<u8>)>`, a key of any algorithm, as Go nkeys main's `FromPublicKey`: `let (prefix, alg, key) = from_public_key(s)?` |
+| `decode_seed(s) -> Result<(u8, [u8; 32])>` | `-> Result<(u8, Algorithm, Vec<u8>)>`, a seed of any algorithm, as Go nkeys main's `DecodeSeed`: `let (prefix, alg, seed) = decode_seed(s)?` |
 | unknown prefixes loaded as `Operator`; unknown names parsed as `Module` | refused with `InvalidPrefix` |
 | `impl From<u8> for KeyPairType` | `impl TryFrom<u8>` |
 | `KeyPairType::{Module, Service}`, `new_module`, `new_service`, prefixes `M` and `V` | removed; no NATS server or official library accepts them |
@@ -138,7 +177,10 @@ which both crates parse: `nkeys::KeyPair::from_seed(&key_pair.seed()?)`.
 | a key string with whitespace before or after it refused | the whitespace ignored, as in Go nkeys v0.5.1; whitespace inside a key is still refused |
 | the `cli` feature and the `nk` binary | removed; use `nats auth nkey` from the NATS CLI |
 | `KeyPairType`, `ErrorKind` exhaustive | `#[non_exhaustive]`: add a wildcard arm |
-| `XKey::new_with_rand` and `XKey::seal_with_rand`, which take `rand` 0.8 traits | removed: use `new`, `new_from_raw`, `seal` or `seal_with_nonce` |
+| `XKey::new() -> XKey` | `XKey::new(CurveAlgorithm::X25519) -> Result<XKey>` |
+| `XKey::new_from_raw([u8; 32]) -> XKey` | `XKey::from_raw_seed(CurveAlgorithm::X25519, &seed) -> Result<XKey>`, which borrows the seed |
+| `impl Default for XKey` | removed: `XKey::new` names the algorithm |
+| `XKey::new_with_rand` and `XKey::seal_with_rand`, which take `rand` 0.8 traits | removed: use `new`, `from_raw_seed`, `seal` or `seal_with_nonce` |
 | `XKey::seal_with_nonce(…, Nonce)` | takes `[u8; 24]` |
 | `XKey::seed()` and `XKey::private_key() -> Result<String>` | `-> Result<SecretString>` |
 | `XKey::from_seed` with an Ed25519 seed: `InvalidPrefix` | `IncorrectKeyType`, as `KeyPair` refuses a curve seed |
@@ -146,13 +188,13 @@ which both crates parse: `nkeys::KeyPair::from_seed(&key_pair.seed()?)`.
 | `XKey::from_public_key` decoded any length before checking the key's 32 bytes | only the canonical 56-character string |
 | `XKey::seal` and `open` accepted a low-order peer | refused with the new `ErrorKind::InvalidPeerKey`, the check of RFC 7748 section 6.1 |
 | `XKey::open` of 4 to 28 bytes with a wrong version: `InvalidPayload` | `InvalidPrefix`, in Go nkeys v0.5.1's order |
-| `XKey::new`, `seal` and `Default` absent on every wasm32 target | present on wasm32-wasip2; absent only on wasm32-unknown-unknown |
+| `XKey::new` and `seal` absent on every wasm32 target | present on wasm32-wasip2; absent only on wasm32-unknown-unknown |
 
 Everything else keeps its name and signature, under the same features. New, from Go nkeys:
-`is_valid_public_key` and the `is_valid_public_*_key` functions, and `parse_decorated_jwt`,
-`parse_decorated_nkey` and `parse_decorated_user_nkey` for credentials files. New in this crate:
-`check_public_key`, which says why a key is refused, `read_key_file` and `parse_key_file` for key
-files, and the post-quantum API.
+`is_valid_public_key` and the `is_valid_public_*_key` functions, `parse_decorated_jwt`,
+`parse_decorated_nkey` and `parse_decorated_user_nkey` for credentials files, and the algorithm
+types. New in this crate: `check_public_key`, which says why a key is refused, `read_key_file` and
+`parse_key_file` for key files, and the post-quantum API.
 
 ### `nkeys` 0.5 and 0.6
 
@@ -163,12 +205,17 @@ without JavaScript (0.5.0); and refusal of curve keys in `KeyPair`, a fallible `
 refusal of unknown names in `KeyPairType::from_str`, of seeds with an unknown key type and of
 small-order public keys (0.6.0). As far as the 0.6.0 source shows:
 
-- 0.6 also refuses the keys of the first four rows, the small-order row and the unknown-prefix row
-  (seeds included; unknown names with `IncorrectKeyType`). Only the error kind can differ:
-  `IncorrectKeyType` for a curve key, as here, and `VerifyError` for a small-order key.
-- Every other row still holds. For example, `From<u8>` still maps an unknown byte to `Operator`,
-  `Module` and `Service` remain, and the `XKey` rows are unchanged; `nkeys` has no whitespace
-  trimming, no `#[non_exhaustive]` and no post-quantum keys, and `seed()` returns a `String`.
+- 0.6 also refuses the curve role in `KeyPair::new` and `new_from_raw`, a curve seed in
+  `KeyPair::from_seed` and a curve key in `KeyPair::from_public_key`, small-order keys and unknown
+  prefixes (seeds included; unknown names with `IncorrectKeyType`), and its `KeyPair::new` returns
+  a `Result`. Only the error kind can differ: `IncorrectKeyType` for a curve key, as here, but
+  also for the curve role, which this crate refuses with `InvalidAlgorithm`, and `VerifyError` for
+  a small-order key.
+- Every other row still holds. 0.6's constructors take no algorithm: `new` and `new_from_raw`
+  keep their 0.4 signatures but for `new`'s `Result`, and `new_user` and the rest still return a
+  `KeyPair`. `From<u8>` still maps an unknown byte to `Operator`, `Module` and `Service` remain,
+  and the `XKey` rows are unchanged; `nkeys` has no whitespace trimming, no `#[non_exhaustive]`
+  and no post-quantum keys, and `seed()` returns a `String`.
 - 0.5.0 verifies with ed25519-dalek's `verify_strict`, while this crate accepts exactly what Go's
   `ed25519.Verify` accepts. Whether the two disagree on any signature has not been tested.
 
@@ -209,6 +256,8 @@ fn main() -> Result<(), nats_nkeys::error::Error> {
   `parse_decorated_user_nkey` only user seeds.
 - The parsers take text: convert a file that is not UTF-8, such as one with a Latin-1 comment
   line, first.
+- They are 0.1's parsers. Go nkeys main now reads credentials with `FindBlock`, which reads some
+  malformed files differently; the crate does not follow it yet.
 
 The API documentation gives the rules and errors of each parser.
 
@@ -242,13 +291,16 @@ error can be logged.
 `nats_nkeys::ed25519::KeyPair` and `nats_nkeys::mldsa::KeyPair`. `XKey` is the curve key type:
 X25519 and, with `xkeys-pq`, X-Wing (one type for both, as Go has one curve key type).
 
-`KeyPair`, `KeyPairType` and `ErrorKind` are `#[non_exhaustive]`, and outside the concrete
-modules public keys and signatures cross the API as strings, slices and `Vec<u8>`, so other
-algorithms can be added in a minor release. Three exceptions, kept from the `nkeys` crate, are for
-32-byte keys: `KeyPair::new_from_raw` takes a `[u8; 32]` seed, and the module-level
-`from_public_key` and `decode_seed` return `(u8, [u8; 32])` (and refuse post-quantum strings).
-Other sizes get functions of their own. For X25519 `XKey`s, `new_from_raw` and `seal_with_nonce`
-take 32-byte keys and 24-byte nonces.
+`KeyPair`, `KeyPairType`, `Algorithm`, `SigningAlgorithm`, `CurveAlgorithm` and `ErrorKind` are
+`#[non_exhaustive]`, and outside the concrete modules seeds, public keys and signatures cross the
+API as strings, slices and `Vec<u8>`, so other algorithms can be added in a minor release:
+`KeyPair::from_raw_seed` and `XKey::from_raw_seed` take any `&S` where `S: AsRef<[u8]>`, and check
+the length for the algorithm at run time, and the module-level `from_public_key` and `decode_seed`
+return the prefix byte, the `Algorithm` and a `Vec<u8>` for a key or seed of any algorithm, as Go
+nkeys main's `FromPublicKey` and `DecodeSeed` return the algorithm. Two functions keep a fixed
+size, where the type or the method names the algorithm: the concrete
+`ed25519::KeyPair::from_raw_seed` takes a `&[u8; 32]`, and an X25519 `XKey`'s `seal_with_nonce`
+takes a 24-byte nonce.
 
 ## Post-quantum keys: the `pq` feature
 
@@ -267,9 +319,9 @@ key, ID, signature and context vector of Go's `testvectors/nkeys_pq_vectors.json
 ```rust
 #[cfg(feature = "pq")]
 {
-    use nats_nkeys::{Algorithm, CONTEXT_CLIENT_AUTH_NONCE_V1, KeyPair, KeyPairType};
+    use nats_nkeys::{CONTEXT_CLIENT_AUTH_NONCE_V1, KeyPair, SigningAlgorithm};
 
-    let user = KeyPair::new_with_algorithm(KeyPairType::User, Algorithm::MlDsa44).unwrap();
+    let user = KeyPair::new_user(SigningAlgorithm::MlDsa44).unwrap();
     let seed = user.seed().unwrap(); // SUPQ2…
     let user = KeyPair::from_seed(&seed).unwrap();
 
@@ -286,9 +338,12 @@ key, ID, signature and context vector of Go's `testvectors/nkeys_pq_vectors.json
 ```
 
 - `KeyPair::from_seed` and `KeyPair::from_public_key` take Ed25519 and ML-DSA keys alike.
-  `KeyPair::new`, `new_user` and the like generate Ed25519 keys, as Go's `CreatePair` and
-  `CreateUser` do; `new_with_algorithm` and `from_raw_seed` take the algorithm, as Go's
-  `CreatePairWithAlg` and `FromRawSeedWithAlg` do.
+  `KeyPair::new`, `new_user` and the like, and `from_raw_seed` make a key of the
+  `SigningAlgorithm` they are given, as Go nkeys main's `CreatePair`, `CreateUser` and `FromRawSeed`
+  do (v0.5.1's `CreatePairWithAlg` and `FromRawSeedWithAlg`). Without `pq` they refuse ML-DSA with
+  `PostQuantumNotEnabled`.
+- A raw seed belongs to one algorithm: the same 32 bytes as an Ed25519 seed and as an ML-DSA ξ make
+  two keys that one leak compromises, so derive a separate seed for each.
 - `sign` and `verify` use the empty context, which is also what a JWT signed with ML-DSA
   (RFC 9964) uses. `sign_with_context` and `verify_with_context` take a FIPS 204 context of up to
   255 bytes (`ErrorKind::InvalidContext` beyond); an Ed25519 key refuses a non-empty one with
@@ -304,7 +359,9 @@ key, ID, signature and context vector of Go's `testvectors/nkeys_pq_vectors.json
   keys.
 - `decode_key` decodes any key string, classical or post-quantum, to its kind, role, algorithm
   and payload, without checking the key material; `encode_seed` and `encode_public_key` build
-  strings from raw bytes.
+  strings from raw bytes. The module-level `from_public_key` and `decode_seed`, Go nkeys main's
+  `FromPublicKey` and `DecodeSeed`, return the prefix byte, the `Algorithm` and the bytes of a
+  full public key (key material checked) or a seed of any algorithm.
 - Parsing is as strict as for Ed25519 keys. Any ML-DSA public key of the right length is valid
   (FIPS 204 has no invalid encoding); an X-Wing curve key's ML-KEM-768 part must pass the modulus
   check, as Go requires.
@@ -317,8 +374,9 @@ With `pq` on, these accept post-quantum strings, as their Go counterparts in Go 
 `KeyPair::from_seed`, `KeyPair::from_public_key`, `check_public_key`, `is_valid_public_key`, the
 `is_valid_public_*_key` functions (`is_valid_public_curve_key` then accepts X-Wing curve keys,
 even without `xkeys-pq`), `parse_decorated_nkey` and `parse_decorated_user_nkey`. `xkeys-pq` does
-the same for `XKey::from_seed` and `XKey::from_public_key`. `public_key()` and `seed()` then return
-up to 4,156 characters.
+the same for `XKey::from_seed` and `XKey::from_public_key`. `public_key()` and `seed()` then
+return up to 4,156 characters. The module-level `decode_seed` and `from_public_key` take
+post-quantum seeds and keys in every build, whatever the features.
 
 Because Cargo unifies features, `default-features = false` gives the Ed25519-only build only if no
 crate in the tree leaves the default features on; one that does widens these for all code in the
@@ -330,7 +388,7 @@ the string's length, rather than rely on these to refuse others, and should not 
 ## Curve keys: the `xkeys` feature
 
 ```toml
-nats-nkeys = { version = "0.1", features = ["xkeys"] }
+nats-nkeys = { version = "0.2", features = ["xkeys"] }
 ```
 
 `XKey` holds a curve (X25519) key pair, or the public half of one, and seals and opens payloads in
@@ -343,10 +401,10 @@ any 32-byte one, as Go does.
 ```rust
 #[cfg(feature = "xkeys")]
 {
-    use nats_nkeys::XKey;
+    use nats_nkeys::{CurveAlgorithm, XKey};
 
-    let server = XKey::new();
-    let client = XKey::new();
+    let server = XKey::new(CurveAlgorithm::X25519).unwrap();
+    let client = XKey::new(CurveAlgorithm::X25519).unwrap();
     // Each side knows only the other's public key.
     let to_server = XKey::from_public_key(&server.public_key()).unwrap();
     let from_client = XKey::from_public_key(&client.public_key()).unwrap();
@@ -412,7 +470,7 @@ nats-nkeys' own 5.1.0 floor keeps 5.0.0 out of the tree.
 ## Post-quantum curve keys: the `xkeys-pq` feature
 
 ```toml
-nats-nkeys = { version = "0.1", features = ["xkeys-pq"] }
+nats-nkeys = { version = "0.2", features = ["xkeys-pq"] }
 ```
 
 `xkeys-pq` turns on `xkeys` and `pq`, and lets an `XKey` hold an X-Wing curve key, Go nkeys v0.5's
@@ -427,10 +485,10 @@ others. A sealed message is `xkv2`, the 1,120-byte encapsulation, then the AEAD 
 ```rust
 #[cfg(feature = "xkeys-pq")]
 {
-    use nats_nkeys::{Algorithm, XKey};
+    use nats_nkeys::{CurveAlgorithm, XKey};
 
-    let server = XKey::new_with_algorithm(Algorithm::XWingMlDsa44).unwrap();
-    let client = XKey::new_with_algorithm(Algorithm::XWingMlDsa44).unwrap();
+    let server = XKey::new(CurveAlgorithm::XWingMlDsa44).unwrap();
+    let client = XKey::new(CurveAlgorithm::XWingMlDsa44).unwrap();
     let to_server = XKey::from_public_key(&server.public_key()).unwrap();
     let from_client = XKey::from_public_key(&client.public_key()).unwrap();
     let sealed = client.seal(b"secret", &to_server).unwrap();
@@ -444,9 +502,9 @@ others. A sealed message is `xkv2`, the 1,120-byte encapsulation, then the AEAD 
   with `IncorrectKeyType`; as in Go, its `open` checks the message's length and version before
   the sender, so it refuses a message of the other format with `InvalidPrefix` whatever the
   sender. A public-only key refuses `seal` and `open` with `SignatureError` whatever the peer, as
-  Go's does. `XKey::new` generates X25519, as Go nkeys v0.5.1's `CreateCurveKeys` does;
-  `new_with_algorithm` and `from_raw_seed` take the algorithm, and `algorithm()` and `id()`
-  report it.
+  Go's does. `XKey::new` and `from_raw_seed` make a key of the `CurveAlgorithm` they are given,
+  as Go nkeys main's `CreateCurveKeys` and `FromRawSeed` do; without `xkeys-pq` they refuse X-Wing
+  with `PostQuantumNotEnabled`. `algorithm()` and `id()` report it, with `xkeys` alone too.
 - As in Go, `seal` refuses a recipient whose X25519 part gives an all-zero X25519 shared secret
   (`InvalidPeerKey`), and `open` refuses an encapsulation whose X25519 part does, which the X-Wing
   draft does not ask for. `XKey::from_public_key` checks the ML-KEM-768 part as Go does and takes
@@ -472,7 +530,7 @@ others. A sealed message is `xkv2`, the 1,120-byte encapsulation, then the AEAD 
 
 ```toml
 [dependencies]
-nats-nkeys = { version = "0.1", features = ["fips"] }   # or "aws-lc"
+nats-nkeys = { version = "0.2", features = ["fips"] }   # or "aws-lc"
 ```
 
 Exactly one library signs and verifies Ed25519 in a build: ed25519-dalek by default, or aws-lc-rs
@@ -506,8 +564,10 @@ the crate's verdict:
 it in FIPS mode, but not the module that NIST's certificates (#5596, #5595) cover, which is
 AWS-LC FIPS 4.0.0 built one exact way on Amazon Linux 2023. X25519 is not a FIPS-approved
 algorithm, so xkv1 never is, and X25519, ML-DSA and xkv2 run outside AWS-LC whatever the features.
-Whether a given build meets your FIPS requirement is your compliance call: the crate documents
-this and does not enforce it.
+So a key whose signatures must come from AWS-LC's FIPS code line is an Ed25519 key, made with
+`SigningAlgorithm::Ed25519`; Go's advice for `GODEBUG=fips140=only`, which runs ML-DSA and X-Wing
+in Go's own module, does not carry over to this crate. Whether a given build meets your FIPS
+requirement is your compliance call: the crate documents this and does not enforce it.
 [`docs/fips.md`](https://github.com/nats-io/nkeys.rs/blob/main/docs/fips.md) gives what the
 certificates cover, what `fips` builds, and the caveat on externally loaded keys.
 
@@ -555,7 +615,8 @@ Secrets are wiped when dropped:
 
 `seed()` and `XKey::private_key()` return a `SecretString`, wiped on drop and redacted by
 `Debug`. Seeds are decoded and encoded in buffers that are wiped. `decode_seed` returns the raw
-seed by value, unwiped, for compatibility; prefer `KeyPair::from_seed` or `XKey::from_seed`.
+seed in a plain `Vec<u8>`, unwiped, as Go's `DecodeSeed` returns a `[]byte`; prefer
+`KeyPair::from_seed` or `XKey::from_seed`.
 
 Wiping on drop shortens how long a secret stays in memory; it does not guarantee that no copy
 remains. Moves, arguments passed by value, local variables in the codec and the libraries'
@@ -565,11 +626,12 @@ base32 and CRC code is not constant-time, as in Go nkeys.
 
 ## Targets and Rust version
 
-Key generation (`KeyPair::new`, `new_user` and the like, and `XKey::new`), `XKey::seal`, and
-ML-DSA's hedged `sign` and `sign_with_context` use the operating system's random number generator
-through `getrandom`, on every target but wasm32-unknown-unknown, which has none. There, ML-DSA's
-`sign` and `sign_with_context` fail with `SignatureError`; build key pairs with `KeyPair::new_from_raw` or
-`XKey::new_from_raw` from randomness you supply, sign ML-DSA with
+Key generation (`KeyPair::new`, `new_user` and the like, `XKey::new`, and the concrete types'
+`new`), `XKey::seal`, and ML-DSA's hedged `sign` and `sign_with_context` use the operating
+system's random number generator through `getrandom`, on every target but wasm32-unknown-unknown,
+which has none. There, ML-DSA's `sign` and `sign_with_context` fail with `SignatureError`; build
+key pairs with `KeyPair::from_raw_seed` or `XKey::from_raw_seed` (or the concrete types'
+`from_raw_seed`) from randomness you supply, sign ML-DSA with
 `mldsa::KeyPair::sign_with_randomness`, and seal with `XKey::seal_with_nonce` (xkv1) or
 `XKey::seal_with_randomness` (xkv2). `read_key_file` is left out there too; `parse_key_file` and
 the credentials parsers, which take the contents, are there. The crate builds for
@@ -657,6 +719,7 @@ The crate's own code is tested, as below, and not formally verified. Beneath it:
 cargo test                              # the default build, with pq
 cargo test --no-default-features        # the Ed25519-only build
 cargo test --features xkeys
+cargo test --no-default-features --features xkeys   # xkeys without pq
 cargo test --features xkeys-pq
 cargo test --features xkeys,aws-lc   # also fips, which needs CMake, Perl and Go
 cargo test spec_vectors -- --nocapture   # the conformance vectors, with a summary
@@ -670,16 +733,18 @@ cargo +nightly fuzz run decode_public_key   # also decode_seed, creds, open, rou
   around them, which the vectors refuse and the crate reads after trimming, as Go nkeys v0.5.1
   does (`tests/data/deviations.txt`). Without `xkeys` it does not run the curve key pair cases.
 - **Go nkeys' vectors** (`tests/go_vectors.rs`), written by the Go program in `govectors/` with
-  the Go nkeys version its `go.mod` pins, v0.5.1: keys, signatures and sealed payloads byte for
-  byte; parsing, where Go accepts what the crate refuses in one deliberate class only (Ed25519
-  keys that are not curve points); and malformed curve peers, where Go's xkv1 `Seal` and `Open`
-  also drop CR and LF inside a peer string. Both refuse the 14 low-order peers. CI writes the file
-  again and fails if it differs; a weekly read-only job writes it with the latest Go nkeys release
-  and fails, with the diff, if anything changes, so a maintainer can bump the pin by hand.
+  the Go nkeys version its `go.mod` pins, Go nkeys main (`b36ad38`, the v1 API, not yet tagged),
+  which writes the same vectors as v0.5.1 but for the version they record: keys, signatures and
+  sealed payloads byte for byte; parsing, where Go accepts what the crate refuses in one
+  deliberate class only (Ed25519 keys that are not curve points); and malformed curve peers, where
+  Go's xkv1 `Seal` and `Open` also drop CR and LF inside a peer string. Both refuse the 14
+  low-order peers. CI writes the file again and fails if it differs; a weekly read-only job writes
+  it with the latest Go nkeys release newer than the pin and fails, with the diff, if anything
+  changes, so a maintainer can bump the pin by hand.
 - **Go nkeys' post-quantum vectors** (`tests/pq_vectors.rs` under `pq`, `tests/xkv2.rs` under
-  `xkeys-pq`), from v0.5.1: every
-  key string, ID and private key, the deterministic signatures with and without a NATS context,
-  the invalid inputs, the curve keys, and the xkv2 and xkv1 decryptions. Unit tests run the HPKE
+  `xkeys-pq`), from Go nkeys main (`b36ad38`): every key string, ID and private key, the
+  deterministic signatures with and without a NATS context, the invalid inputs, the curve keys,
+  and the xkv2 and xkv1 decryptions. Unit tests run the HPKE
   key schedule on RFC 9180's vector A.1.1 and on an X-Wing vector from Go's `crypto/hpke` test
   data, which also checks x-wing.
 - **The `nkeys` crate** 0.4.5 (`tests/differential.rs`), as a dev-dependency: the same seeds,
@@ -687,7 +752,9 @@ cargo +nightly fuzz run decode_public_key   # also decode_seed, creds, open, rou
   which the two disagree in a known class.
 - **Ed25519 edge vectors** from ed25519-speccheck and Wycheproof, with Go's verdicts: the crate
   gives Go nkeys' verdict on every case.
-- **The API.** `tests/pq_api.rs` covers the post-quantum API's refusals and round trips;
+- **The API.** `tests/errors.rs`, run in every build, covers the refusals and their messages, the
+  constructors' checks and their order among them; `tests/pq_api.rs` the post-quantum API's
+  refusals and round trips;
   `tests/post_quantum_strings.rs`, run with and without the features, post-quantum strings in
   every build; `tests/mldsa_wipe.rs` and `tests/key_file_wipe.rs` the wiping of secrets.
 - **Fuzzing** (`fuzz/`, cargo-fuzz on nightly): key and seed parsing, `decode_key`, the
@@ -695,10 +762,11 @@ cargo +nightly fuzz run decode_public_key   # also decode_seed, creds, open, rou
 
 CI runs the tests on Rust 1.88 and stable, with each signing backend (ed25519-dalek, `aws-lc` and
 `fips`, `fips` on Linux and macOS only), each with and without `xkeys`, with `xkeys-pq` (also with
-`aws-lc`), and with `--no-default-features`. It also checks the crate without dev-dependencies,
-and runs cargo-deny for each feature set: `deny.toml` on the default features (no advisory
-exception), `deny-xkeys.toml` and `deny-pq.toml` on `xkeys` and `xkeys-pq` (the RUSTSEC-2026-0620
-exception), and `deny-aws-lc.toml` on `aws-lc` and `fips` (no exception, with AWS-LC's licenses).
+`aws-lc`), with `--no-default-features`, and with `xkeys` without `pq`. It also checks the crate
+without dev-dependencies, and runs cargo-deny for each feature set: `deny.toml` on the default
+features (no advisory exception), `deny-xkeys.toml` and `deny-pq.toml` on `xkeys` and `xkeys-pq`
+(the RUSTSEC-2026-0620 exception), and `deny-aws-lc.toml` on `aws-lc` and `fips` (no exception,
+with AWS-LC's licenses).
 
 ## Kept translatable to Lean
 

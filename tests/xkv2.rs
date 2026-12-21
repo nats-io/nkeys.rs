@@ -18,7 +18,10 @@
 #![cfg(feature = "xkeys-pq")]
 
 use nats_nkeys::error::ErrorKind;
-use nats_nkeys::{Algorithm, KeyKind, KeyPairType, XKey, decode_key, encode_public_key};
+use nats_nkeys::{
+    Algorithm, CurveAlgorithm, KeyKind, KeyPairType, SigningAlgorithm, XKey, decode_key,
+    encode_public_key,
+};
 use serde_json::Value;
 
 const GO_PQ_VECTORS: &str = include_str!("data/go-pq-vectors.json");
@@ -39,7 +42,7 @@ fn s<'a>(v: &'a Value, field: &str) -> &'a str {
 }
 
 fn xwing(seed: u8) -> XKey {
-    XKey::from_raw_seed(Algorithm::XWingMlDsa44, &[seed; 32]).unwrap()
+    XKey::from_raw_seed(CurveAlgorithm::XWingMlDsa44, &[seed; 32]).unwrap()
 }
 
 fn public_of(key: &XKey) -> XKey {
@@ -57,7 +60,7 @@ fn curve_key_vectors() {
             continue;
         }
         seen += 1;
-        let alg: Algorithm = s(vec, "alg").parse().unwrap();
+        let alg: CurveAlgorithm = s(vec, "alg").parse().unwrap();
         let raw = unhex(s(vec, "raw_seed_hex"));
         for key in [
             XKey::from_seed(s(vec, "seed")).unwrap(),
@@ -92,7 +95,7 @@ fn go_two_party_decryptions() {
     assert_eq!(list.len(), 2);
     for vec in list {
         let name = s(vec, "name");
-        let alg: Algorithm = s(vec, "alg").parse().unwrap();
+        let alg: CurveAlgorithm = s(vec, "alg").parse().unwrap();
         let sender = XKey::from_raw_seed(alg, &unhex(s(vec, "sender_raw_seed_hex"))).unwrap();
         let recipient = XKey::from_raw_seed(alg, &unhex(s(vec, "recipient_raw_seed_hex"))).unwrap();
         assert_eq!(sender.public_key(), s(vec, "sender_public_key"), "{name}");
@@ -117,7 +120,7 @@ fn go_two_party_decryptions() {
             recipient.open(&ct, &public_of(&stranger)).is_err(),
             "{name}"
         );
-        if alg == Algorithm::XWingMlDsa44 {
+        if alg == CurveAlgorithm::XWingMlDsa44 {
             assert!(sender.open(&ct, &public_of(&recipient)).is_err(), "{name}");
         }
     }
@@ -259,8 +262,8 @@ fn xkv2_messages_do_not_reflect() {
 #[test]
 fn algorithms_do_not_mix() {
     let pq = xwing(9);
-    let classic = XKey::new_from_raw([9; 32]);
-    assert_eq!(classic.algorithm(), Algorithm::X25519);
+    let classic = XKey::from_raw_seed(CurveAlgorithm::X25519, &[9; 32]).unwrap();
+    assert_eq!(classic.algorithm(), CurveAlgorithm::X25519);
     assert_eq!(classic.id(), classic.public_key());
     assert_eq!(
         pq.seal(b"x", &classic).unwrap_err().kind(),
@@ -322,41 +325,37 @@ fn algorithms_do_not_mix() {
 
 #[test]
 fn constructors_and_refusals() {
-    let generated = XKey::new_with_algorithm(Algorithm::XWingMlDsa44).unwrap();
-    assert_eq!(generated.algorithm(), Algorithm::XWingMlDsa44);
+    let generated = XKey::new(CurveAlgorithm::XWingMlDsa44).unwrap();
+    assert_eq!(generated.algorithm(), CurveAlgorithm::XWingMlDsa44);
     let seed = generated.seed().unwrap();
     assert!(seed.starts_with("SXPQW"));
     assert_eq!(
         XKey::from_seed(&seed).unwrap().public_key(),
         generated.public_key()
     );
-    assert_eq!(XKey::new().algorithm(), Algorithm::X25519);
     assert_eq!(
-        XKey::new_with_algorithm(Algorithm::X25519)
-            .unwrap()
-            .algorithm(),
-        Algorithm::X25519
+        XKey::new(CurveAlgorithm::X25519).unwrap().algorithm(),
+        CurveAlgorithm::X25519
     );
+    // A signing algorithm cannot be given to an XKey's constructor: it is not a CurveAlgorithm,
+    // and converting one is refused as Go refuses a signing algorithm for the curve role.
     for alg in [Algorithm::Ed25519, Algorithm::MlDsa44] {
         assert_eq!(
-            XKey::new_with_algorithm(alg).unwrap_err().kind(),
-            ErrorKind::InvalidAlgorithm
-        );
-        assert_eq!(
-            XKey::from_raw_seed(alg, &[0; 32]).unwrap_err().kind(),
+            CurveAlgorithm::try_from(alg).unwrap_err().kind(),
             ErrorKind::InvalidAlgorithm
         );
     }
     assert_eq!(
-        XKey::from_raw_seed(Algorithm::XWingMlDsa44, &[0; 31])
+        XKey::from_raw_seed(CurveAlgorithm::XWingMlDsa44, &[0; 31])
             .unwrap_err()
             .kind(),
         ErrorKind::InvalidKeyLength
     );
 
     // An ML-DSA seed or public key is not a curve key; a curve ID is not a public key.
-    let user = nats_nkeys::KeyPair::from_raw_seed(KeyPairType::User, Algorithm::MlDsa44, &[1; 32])
-        .unwrap();
+    let user =
+        nats_nkeys::KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::MlDsa44, &[1; 32])
+            .unwrap();
     assert_eq!(
         XKey::from_seed(&user.seed().unwrap()).unwrap_err().kind(),
         ErrorKind::IncorrectKeyType
@@ -389,7 +388,12 @@ fn constructors_and_refusals() {
     // Whatever the peer and the input, as Go's public-only key refuses `Seal` and `Open`
     // (`ErrCannotSeal`, `ErrCannotOpen`) before it reads them: an X25519 peer, which a full
     // X-Wing key refuses with `IncorrectKeyType`, does not change the error.
-    let classic = XKey::from_public_key(&XKey::new_from_raw([9; 32]).public_key()).unwrap();
+    let classic = XKey::from_public_key(
+        &XKey::from_raw_seed(CurveAlgorithm::X25519, &[9; 32])
+            .unwrap()
+            .public_key(),
+    )
+    .unwrap();
     for e in [
         public.seal(b"x", &classic).unwrap_err(),
         public

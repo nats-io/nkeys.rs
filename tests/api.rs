@@ -17,10 +17,10 @@
 use curve25519_dalek::scalar::{Scalar, clamp_integer};
 use nats_nkeys::error::ErrorKind;
 use nats_nkeys::{
-    KeyPair, KeyPairType, check_public_key, decode_seed, ed25519, from_public_key,
-    is_valid_public_account_key, is_valid_public_cluster_key, is_valid_public_curve_key,
-    is_valid_public_key, is_valid_public_operator_key, is_valid_public_server_key,
-    is_valid_public_user_key,
+    Algorithm, KeyPair, KeyPairType, SigningAlgorithm, check_public_key, decode_seed, ed25519,
+    from_public_key, is_valid_public_account_key, is_valid_public_cluster_key,
+    is_valid_public_curve_key, is_valid_public_key, is_valid_public_operator_key,
+    is_valid_public_server_key, is_valid_public_user_key,
 };
 use sha2::{Digest, Sha512};
 
@@ -53,15 +53,19 @@ const ROLES: [(KeyPairType, char, u8); 5] = [
 
 #[test]
 fn rfc8032_test_1_round_trip() {
-    let kp = KeyPair::new_from_raw(KeyPairType::User, RFC8032_SEED).unwrap();
+    let kp = KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::Ed25519, &RFC8032_SEED)
+        .unwrap();
     assert_eq!(&*kp.seed().unwrap(), USER_SEED);
     assert_eq!(kp.public_key(), USER_PUBLIC);
     assert_eq!(hex(&kp.sign(b"").unwrap()), RFC8032_SIG_EMPTY);
     assert_eq!(
         from_public_key(USER_PUBLIC).unwrap(),
-        (20 << 3, RFC8032_PUBLIC)
+        (20 << 3, Algorithm::Ed25519, RFC8032_PUBLIC.to_vec())
     );
-    assert_eq!(decode_seed(USER_SEED).unwrap(), (20 << 3, RFC8032_SEED));
+    assert_eq!(
+        decode_seed(USER_SEED).unwrap(),
+        (20 << 3, Algorithm::Ed25519, RFC8032_SEED.to_vec())
+    );
     let again = KeyPair::from_seed(USER_SEED).unwrap();
     assert_eq!(again.public_key(), USER_PUBLIC);
     assert_eq!(again.key_pair_type(), KeyPairType::User);
@@ -70,7 +74,8 @@ fn rfc8032_test_1_round_trip() {
 #[test]
 fn every_role_round_trips() {
     for (role, letter, byte) in ROLES {
-        let kp = KeyPair::new_from_raw(role.clone(), [42; 32]).unwrap();
+        let kp =
+            KeyPair::from_raw_seed(role.clone(), SigningAlgorithm::Ed25519, &[42; 32]).unwrap();
         let seed = kp.seed().unwrap();
         let public = kp.public_key();
         assert_eq!(seed.len(), 58);
@@ -83,7 +88,10 @@ fn every_role_round_trips() {
         let from_public = KeyPair::from_public_key(&public).unwrap();
         assert_eq!(from_public.key_pair_type(), role);
         assert_eq!(from_public.public_key(), public);
-        assert_eq!(decode_seed(&seed).unwrap(), (byte, [42; 32]));
+        assert_eq!(
+            decode_seed(&seed).unwrap(),
+            (byte, Algorithm::Ed25519, vec![42; 32])
+        );
         assert_eq!(from_public_key(&public).unwrap().0, byte);
         let sig = kp.sign(b"payload").unwrap();
         from_public.verify(b"payload", &sig).unwrap();
@@ -94,7 +102,7 @@ fn every_role_round_trips() {
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[test]
 fn generated_key_pairs_have_their_role() {
-    type Generate = fn() -> KeyPair;
+    type Generate = fn(SigningAlgorithm) -> Result<KeyPair, nats_nkeys::error::Error>;
     let cases: [(Generate, KeyPairType, char); 5] = [
         (KeyPair::new_user, KeyPairType::User, 'U'),
         (KeyPair::new_account, KeyPairType::Account, 'A'),
@@ -103,53 +111,84 @@ fn generated_key_pairs_have_their_role() {
         (KeyPair::new_cluster, KeyPairType::Cluster, 'C'),
     ];
     for (new, role, letter) in cases {
-        let kp = new();
+        let kp = new(SigningAlgorithm::Ed25519).unwrap();
         assert_eq!(kp.key_pair_type(), role);
         assert!(kp.public_key().starts_with(letter));
         assert!(kp.seed().unwrap().starts_with(&format!("S{letter}")));
-        let kp2 = KeyPair::new(role.clone()).unwrap();
+        let kp2 = KeyPair::new(role.clone(), SigningAlgorithm::Ed25519).unwrap();
+        assert_eq!(kp2.key_pair_type(), role);
         assert_ne!(kp.public_key(), kp2.public_key());
     }
 }
 
-/// Go nkeys v0.5.1's `CreatePair` and its `CreateUser` family make Ed25519 keys (only the pull
-/// request's heads before the release defaulted to ML-DSA-44). So do `KeyPair::new` and
-/// `new_user` and the like, in every build, `pq` included.
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+/// Every constructor makes a key of the algorithm it is given, as Go nkeys main's `CreatePair`,
+/// `CreateUser` family and `FromRawSeed` do; with Ed25519, in every build, a 58-character seed and
+/// a 56-character public key that is its own ID. `algorithm()` and `id()` are in every build.
 #[test]
-fn default_constructors_make_ed25519_keys_as_go_v0_5_0_does() {
-    type Generate = fn() -> KeyPair;
-    let named: [Generate; 5] = [
-        KeyPair::new_user,
-        KeyPair::new_account,
-        KeyPair::new_operator,
-        KeyPair::new_server,
-        KeyPair::new_cluster,
+fn ed25519_constructors_make_ed25519_keys() {
+    let mut made = vec![
+        KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::Ed25519, &[1; 32]).unwrap(),
+        KeyPair::from_raw_seed(
+            KeyPairType::Account,
+            SigningAlgorithm::Ed25519,
+            &[2u8; 32][..],
+        )
+        .unwrap(),
+        KeyPair::from_raw_seed(KeyPairType::Server, SigningAlgorithm::Ed25519, &vec![3; 32])
+            .unwrap(),
+        KeyPair::from_raw_seed(
+            KeyPairType::Cluster,
+            SigningAlgorithm::Ed25519,
+            &zeroize::Zeroizing::new([4; 32]),
+        )
+        .unwrap(),
     ];
-    let roles = [
-        KeyPairType::User,
-        KeyPairType::Account,
-        KeyPairType::Operator,
-        KeyPairType::Server,
-        KeyPairType::Cluster,
-    ];
-    let generated = named
-        .iter()
-        .map(|new| new())
-        .chain(roles.map(|role| KeyPair::new(role).unwrap()));
-    for kp in generated {
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    {
+        type Generate = fn(SigningAlgorithm) -> Result<KeyPair, nats_nkeys::error::Error>;
+        let named: [Generate; 5] = [
+            KeyPair::new_user,
+            KeyPair::new_account,
+            KeyPair::new_operator,
+            KeyPair::new_server,
+            KeyPair::new_cluster,
+        ];
+        made.extend(
+            named
+                .iter()
+                .map(|new| new(SigningAlgorithm::Ed25519).unwrap()),
+        );
+        made.push(KeyPair::new(KeyPairType::Operator, SigningAlgorithm::Ed25519).unwrap());
+    }
+    for kp in made {
         assert!(matches!(kp, KeyPair::Ed25519(_)), "{kp:?}");
+        assert_eq!(kp.algorithm(), SigningAlgorithm::Ed25519);
+        assert_eq!(kp.id(), kp.public_key());
         let seed = kp.seed().unwrap();
         assert_eq!(seed.len(), 58, "{kp:?}");
         assert!(!nats_nkeys::is_post_quantum_key(&seed), "{kp:?}");
         assert_eq!(kp.public_key().len(), 56, "{kp:?}");
         assert_eq!(kp.sign(b"m").unwrap().len(), ed25519::SIGNATURE_LENGTH);
-        #[cfg(feature = "pq")]
-        {
-            assert_eq!(kp.algorithm(), nats_nkeys::Algorithm::Ed25519);
-            assert_eq!(kp.id(), kp.public_key());
-        }
     }
+    // The raw seed is the seed: the same bytes give the same key, whichever way they are passed.
+    let a = KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::Ed25519, &[9; 32]).unwrap();
+    let b = ed25519::KeyPair::from_raw_seed(KeyPairType::User, &[9; 32]).unwrap();
+    assert_eq!(&*a.seed().unwrap(), &*b.seed().unwrap());
+    assert_eq!(
+        decode_seed(&a.seed().unwrap()).unwrap(),
+        (20 << 3, Algorithm::Ed25519, vec![9; 32])
+    );
+}
+
+/// A key's algorithm passes on to the keys it issues, as Go's guide has it,
+/// `CreateUser(accKP.Algorithm())`: in every build, since `algorithm()` is.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[test]
+fn a_child_key_takes_its_issuer_s_algorithm() {
+    let account = KeyPair::new_account(SigningAlgorithm::Ed25519).unwrap();
+    let user = KeyPair::new_user(account.algorithm()).unwrap();
+    assert_eq!(user.algorithm(), account.algorithm());
+    assert_eq!(user.key_pair_type(), KeyPairType::User);
 }
 
 #[test]
@@ -245,8 +284,8 @@ fn key_pair_type_from_str_and_byte() {
 #[test]
 fn module_level_from_public_key_takes_curve_keys_unchecked() {
     // RFC 7748 Alice's public key.
-    let (role, key) = from_public_key(CURVE_PUBLIC).unwrap();
-    assert_eq!(role, 23 << 3);
+    let (role, alg, key) = from_public_key(CURVE_PUBLIC).unwrap();
+    assert_eq!((role, alg), (23 << 3, Algorithm::X25519));
     assert_eq!(
         hex(&key),
         "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
@@ -283,7 +322,10 @@ fn whitespace_around_a_key_is_ignored() {
             ed25519::KeyPair::from_seed(&seed).unwrap().public_key(),
             USER_PUBLIC
         );
-        assert_eq!(decode_seed(&seed).unwrap(), (20 << 3, RFC8032_SEED));
+        assert_eq!(
+            decode_seed(&seed).unwrap(),
+            (20 << 3, Algorithm::Ed25519, RFC8032_SEED.to_vec())
+        );
 
         let public = format!("{before}{USER_PUBLIC}{after}");
         assert_eq!(
@@ -296,7 +338,10 @@ fn whitespace_around_a_key_is_ignored() {
                 .public_key(),
             USER_PUBLIC
         );
-        assert_eq!(from_public_key(&public).unwrap(), (20 << 3, RFC8032_PUBLIC));
+        assert_eq!(
+            from_public_key(&public).unwrap(),
+            (20 << 3, Algorithm::Ed25519, RFC8032_PUBLIC.to_vec())
+        );
         // The checks are Go's IsValidPublic*Key, which trim nothing.
         assert!(!is_valid_public_key(&public));
         assert!(!is_valid_public_user_key(&public));
@@ -336,7 +381,7 @@ fn typed_checks() {
         (is_valid_public_cluster_key, KeyPairType::Cluster),
     ];
     for (role, _, _) in ROLES {
-        let public = KeyPair::new_from_raw(role.clone(), [9; 32])
+        let public = KeyPair::from_raw_seed(role.clone(), SigningAlgorithm::Ed25519, &[9; 32])
             .unwrap()
             .public_key();
         assert!(is_valid_public_key(&public));
@@ -345,7 +390,7 @@ fn typed_checks() {
             assert_eq!(check(&public), *check_role == role, "{public}");
         }
         // A seed is never a valid public key.
-        let seed = KeyPair::new_from_raw(role, [9; 32])
+        let seed = KeyPair::from_raw_seed(role, SigningAlgorithm::Ed25519, &[9; 32])
             .unwrap()
             .seed()
             .unwrap();
@@ -400,7 +445,8 @@ fn verify_is_go_verify_not_verify_strict() {
         dalek.verify_strict(msg, &dalek_sig).is_err(),
         "verify_strict refuses a small-order R"
     );
-    let kp = KeyPair::new_from_raw(KeyPairType::User, RFC8032_SEED).unwrap();
+    let kp = KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::Ed25519, &RFC8032_SEED)
+        .unwrap();
     kp.verify(msg, &sig)
         .expect("a small-order R verifies, as in Go");
     KeyPair::from_public_key(USER_PUBLIC)
@@ -419,7 +465,9 @@ fn non_canonical_s_is_refused_whatever_dalek_features() {
         0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde,
         0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
     ];
-    let signer = KeyPair::new_from_raw(KeyPairType::User, RFC8032_SEED).unwrap();
+    let signer =
+        KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::Ed25519, &RFC8032_SEED)
+            .unwrap();
     let verifier = KeyPair::from_public_key(USER_PUBLIC).unwrap();
     for msg in [&b""[..], b"m", b"hello nats", &[0u8; 1000]] {
         let good = signer.sign(msg).unwrap();
@@ -446,7 +494,8 @@ fn non_canonical_s_is_refused_whatever_dalek_features() {
 #[test]
 fn every_single_character_substitution_is_refused() {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-    let kp = KeyPair::new_from_raw(KeyPairType::Account, [0x5a; 32]).unwrap();
+    let kp = KeyPair::from_raw_seed(KeyPairType::Account, SigningAlgorithm::Ed25519, &[0x5a; 32])
+        .unwrap();
     let seed = kp.seed().unwrap().to_string();
     let public = kp.public_key();
     for (key, is_seed) in [

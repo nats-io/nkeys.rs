@@ -14,11 +14,16 @@
 //! The crate against the `nkeys` crate, version 0.4.5, the one its users move from: the same
 //! seeds, public keys and signatures for random keys, sealed payloads opened by the other in both
 //! directions, and every parse on which the two disagree in a known class.
+//!
+//! The module-level `from_public_key` and `decode_seed` return the algorithm and a `Vec<u8>`, as
+//! Go nkeys main's `FromPublicKey` and `DecodeSeed` do, where the `nkeys` crate's return a
+//! `[u8; 32]`: an Ed25519 or X25519 result is compared as the prefix byte and a `[u8; 32]`, and a
+//! post-quantum one, which the `nkeys` crate cannot give, is counted apart (`POST_QUANTUM`).
 
 use std::collections::BTreeMap;
 
 use nats_nkeys::error::Error;
-use nats_nkeys::{KeyPair, KeyPairType};
+use nats_nkeys::{Algorithm, KeyPair, KeyPairType, SigningAlgorithm};
 use sha2::{Digest, Sha256};
 use wasmcloud_nkeys as wc;
 
@@ -42,6 +47,15 @@ impl Stream {
     }
 }
 
+/// An Ed25519 result of the module-level decoders, as the `nkeys` crate's decoders give it.
+fn ed25519((prefix, alg, key): (u8, Algorithm, Vec<u8>)) -> (u8, [u8; 32]) {
+    assert_eq!(alg, Algorithm::Ed25519);
+    (
+        prefix,
+        key.try_into().expect("an Ed25519 key or seed is 32 bytes"),
+    )
+}
+
 const ROLES: [(KeyPairType, wc::KeyPairType); 5] = [
     (KeyPairType::Operator, wc::KeyPairType::Operator),
     (KeyPairType::Account, wc::KeyPairType::Account),
@@ -62,7 +76,8 @@ fn random_ed25519_keys_are_identical() {
     for i in 0..2000 {
         let (ours_role, wc_role) = &ROLES[i % ROLES.len()];
         let raw = s.bytes32();
-        let ours = KeyPair::new_from_raw(ours_role.clone(), raw).unwrap();
+        let ours =
+            KeyPair::from_raw_seed(ours_role.clone(), SigningAlgorithm::Ed25519, &raw).unwrap();
         let theirs = wc::KeyPair::new_from_raw(wc_role.clone(), raw).unwrap();
         let seed = ours.seed().unwrap();
         assert_eq!(&*seed, theirs.seed().unwrap());
@@ -80,11 +95,11 @@ fn random_ed25519_keys_are_identical() {
             ours_public.verify(m, &theirs.sign(m).unwrap()).unwrap();
         }
         assert_eq!(
-            nats_nkeys::decode_seed(&seed).unwrap(),
+            ed25519(nats_nkeys::decode_seed(&seed).unwrap()),
             wc::decode_seed(&seed).unwrap()
         );
         assert_eq!(
-            nats_nkeys::from_public_key(&ours.public_key()).unwrap(),
+            ed25519(nats_nkeys::from_public_key(&ours.public_key()).unwrap()),
             wc::from_public_key(&ours.public_key()).unwrap()
         );
     }
@@ -94,12 +109,12 @@ fn random_ed25519_keys_are_identical() {
 #[cfg(all(feature = "xkeys", not(target_arch = "wasm32")))]
 #[test]
 fn random_curve_keys_seal_and_open_both_ways() {
-    use nats_nkeys::XKey;
+    use nats_nkeys::{CurveAlgorithm, XKey};
     let mut s = Stream::new("differential curve");
     let mut previous: Option<(XKey, wc::XKey)> = None;
     for i in 0..1000 {
         let raw = s.bytes32();
-        let ours = XKey::new_from_raw(raw);
+        let ours = XKey::from_raw_seed(CurveAlgorithm::X25519, &raw).unwrap();
         let theirs = wc::XKey::new_from_raw(raw);
         assert_eq!(&*ours.seed().unwrap(), theirs.seed().unwrap());
         assert_eq!(ours.public_key(), theirs.public_key());
@@ -140,10 +155,10 @@ fn random_curve_keys_seal_and_open_both_ways() {
 #[cfg(all(feature = "xkeys", not(target_arch = "wasm32")))]
 #[test]
 fn boxes_differ_for_a_peer_on_the_twist_and_low_order_peers_are_refused() {
-    use nats_nkeys::XKey;
     use nats_nkeys::error::ErrorKind;
+    use nats_nkeys::{CurveAlgorithm, XKey};
     let raw = Stream::new("differential twist").bytes32();
-    let ours = XKey::new_from_raw(raw);
+    let ours = XKey::from_raw_seed(CurveAlgorithm::X25519, &raw).unwrap();
     let theirs = wc::XKey::new_from_raw(raw);
     let seal_both = |peer: &str| {
         let a = ours.seal_with_nonce(b"m", &XKey::from_public_key(peer).unwrap(), [1; 24]);
@@ -323,32 +338,70 @@ const EXPECTED_TRIMMED: &[(&str, usize)] = &[
     ("decode_seed", 8),
 ];
 
+/// How many of the corpus's post-quantum strings, Go's post-quantum vectors, each operation
+/// accepts, where the `nkeys` crate, which has no post-quantum keys, refuses them all: the eight
+/// seeds in `decode_seed` and the eight public keys in `from_public_key`, which decode every
+/// algorithm in every build; and the seven ML-DSA seeds and keys in `KeyPair`'s constructors,
+/// with `pq`.
+fn expected_post_quantum() -> [(&'static str, usize); 4] {
+    let ml_dsa = if cfg!(feature = "pq") { 7 } else { 0 };
+    [
+        ("KeyPair::from_seed", ml_dsa),
+        ("KeyPair::from_public_key", ml_dsa),
+        ("from_public_key", 8),
+        ("decode_seed", 8),
+    ]
+}
+
+/// What the crate's result begins with when it is a post-quantum key, which the `nkeys` crate
+/// never gives.
+const POST_QUANTUM: &str = "post-quantum";
+
+/// A key pair as the comparison reads it: an Ed25519 one by its public key, which the `nkeys`
+/// crate gives too, a post-quantum one by its algorithm.
+fn key_pair(kp: &KeyPair) -> String {
+    match kp.algorithm() {
+        SigningAlgorithm::Ed25519 => kp.public_key(),
+        alg => format!("{POST_QUANTUM} {alg}"),
+    }
+}
+
+/// A result of the module-level decoders as the comparison reads it: an Ed25519 or X25519 key or
+/// seed as the prefix byte and a `[u8; 32]`, formatted as the `nkeys` crate's result is, and a
+/// post-quantum one by its algorithm.
+fn decoded((prefix, alg, key): (u8, Algorithm, Vec<u8>)) -> String {
+    match <[u8; 32]>::try_from(key) {
+        Ok(key) if !alg.is_post_quantum() => format!("{prefix} {key:?}"),
+        _ => format!("{POST_QUANTUM} {alg}"),
+    }
+}
+
 /// The four parses both crates have, for one input: the operation, the crate's result and the
 /// `nkeys` crate's.
 fn parses(input: &str) -> [(&'static str, Result<String, Error>, Option<String>); 4] {
     [
         (
             "KeyPair::from_seed",
-            KeyPair::from_seed(input).map(|k| k.public_key()),
+            KeyPair::from_seed(input).map(|k| key_pair(&k)),
             wc::KeyPair::from_seed(input).map(|k| k.public_key()).ok(),
         ),
         (
             "KeyPair::from_public_key",
-            KeyPair::from_public_key(input).map(|k| k.public_key()),
+            KeyPair::from_public_key(input).map(|k| key_pair(&k)),
             wc::KeyPair::from_public_key(input)
                 .map(|k| k.public_key())
                 .ok(),
         ),
         (
             "from_public_key",
-            nats_nkeys::from_public_key(input).map(|(r, k)| format!("{r} {k:?}")),
+            nats_nkeys::from_public_key(input).map(decoded),
             wc::from_public_key(input)
                 .map(|(r, k)| format!("{r} {k:?}"))
                 .ok(),
         ),
         (
             "decode_seed",
-            nats_nkeys::decode_seed(input).map(|(r, k)| format!("{r} {k:?}")),
+            nats_nkeys::decode_seed(input).map(decoded),
             wc::decode_seed(input)
                 .map(|(r, k)| format!("{r} {k:?}"))
                 .ok(),
@@ -396,6 +449,21 @@ fn inputs() -> Vec<(String, String)> {
             p["peer"].as_str().unwrap().to_owned(),
         ));
     }
+    // Go's post-quantum vectors: the seed, full public key, ID and private key of each
+    // post-quantum key.
+    let go_pq: serde_json::Value =
+        serde_json::from_str(include_str!("data/go-pq-vectors.json")).unwrap();
+    for v in go_pq["vectors"].as_array().unwrap() {
+        if matches!(v["alg"].as_str().unwrap(), "ed25519" | "x25519") {
+            continue;
+        }
+        for field in ["seed", "public_key", "id", "private_key"] {
+            out.push((
+                format!("go pq {} {field}", v["name"].as_str().unwrap()),
+                v[field].as_str().unwrap().to_owned(),
+            ));
+        }
+    }
     // Keys of the roles only the `nkeys` crate has, M (module) and V (service).
     let mut s = Stream::new("differential parse");
     for role in [wc::KeyPairType::Module, wc::KeyPairType::Service] {
@@ -408,7 +476,7 @@ fn inputs() -> Vec<(String, String)> {
     for i in 0..200 {
         let raw = s.bytes32();
         let (role, _) = &ROLES[i % ROLES.len()];
-        let kp = KeyPair::new_from_raw(role.clone(), raw).unwrap();
+        let kp = KeyPair::from_raw_seed(role.clone(), SigningAlgorithm::Ed25519, &raw).unwrap();
         let seed = kp.seed().unwrap().to_string();
         let public = kp.public_key();
         let curve = wc::XKey::new_from_raw(raw);
@@ -442,6 +510,7 @@ fn every_parse_disagreement_is_in_a_known_class() {
     let mut agree = 0;
     let mut classes: BTreeMap<(&str, &str), usize> = BTreeMap::new();
     let mut trimmed: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut post_quantum: BTreeMap<&str, usize> = BTreeMap::new();
     let mut failures = Vec::new();
     for (name, input) in inputs() {
         let on_trimmed = parses(input.trim());
@@ -460,6 +529,10 @@ fn every_parse_disagreement_is_in_a_known_class() {
                         && on_trimmed[i].2.as_ref() == Some(&a) =>
                 {
                     *trimmed.entry(op).or_insert(0) += 1
+                }
+                // A post-quantum key, which the `nkeys` crate cannot read.
+                (Ok(a), None) if a.starts_with(POST_QUANTUM) => {
+                    *post_quantum.entry(op).or_insert(0) += 1
                 }
                 (Ok(_), None) => {
                     failures.push(format!("{name}: {op} accepts what nkeys 0.4.5 refuses"))
@@ -483,7 +556,17 @@ fn every_parse_disagreement_is_in_a_known_class() {
     for (op, n) in &trimmed {
         println!("{n:6}  {op}: accepted after trimming the whitespace around the key");
     }
+    for (op, n) in &post_quantum {
+        println!("{n:6}  {op}: accepted a post-quantum key");
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+    for (op, n) in expected_post_quantum() {
+        assert_eq!(
+            post_quantum.get(op).copied().unwrap_or(0),
+            n,
+            "{op}: post-quantum keys"
+        );
+    }
     for (op, n) in EXPECTED_TRIMMED {
         assert_eq!(
             trimmed.get(op).copied().unwrap_or(0),

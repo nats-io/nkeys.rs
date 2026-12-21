@@ -27,7 +27,8 @@
 //! credentials and key-file parsers, `is_post_quantum_key`, `algorithm`, `prefix`, and the
 //! refusals that name a missing feature recognize post-quantum strings in any build. The ID
 //! hashing, the one part that needs a dependency (sha2), is compiled with `pq` only; of the public
-//! types, `Algorithm` is exported in every build and the others with `pq` only.
+//! types, `Algorithm`, `SigningAlgorithm` and `CurveAlgorithm` are exported in every build and the
+//! others with `pq` only.
 
 // Without `pq`, only the decoding has callers, so the rest is dead code there.
 #![cfg_attr(not(feature = "pq"), allow(dead_code))]
@@ -46,11 +47,23 @@ use crate::{Result, err};
 // ---------------------------------------------------------------------------------------------
 // Algorithms and kinds
 
-/// The algorithm of a key.
+/// The algorithm of a key of any kind, signing or curve: what the decoders report.
 ///
 /// The names are Go nkeys' (`Alg.String()`): `ed25519`, `x25519`, `ml-dsa-44`, `ml-dsa-65`,
 /// `ml-dsa-87` and `xwing-ml-dsa-44`. The type is `#[non_exhaustive]`: code matching on it needs
 /// a wildcard arm.
+///
+/// The constructors take the narrower [`SigningAlgorithm`] or [`CurveAlgorithm`]; `From` and
+/// `TryFrom` convert between them and this type. Every variant exists in every build, whatever the
+/// features; a constructor refuses one the build cannot make at run time, with
+/// [`PostQuantumNotEnabled`](crate::error::ErrorKind::PostQuantumNotEnabled).
+///
+/// It has no default, by design: a key's algorithm is always named, as Go nkeys main's zero
+/// `AlgUnknown` makes every constructor fail.
+///
+/// ```compile_fail
+/// let _: nats_nkeys::Algorithm = Default::default();
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Algorithm {
@@ -86,6 +99,12 @@ impl Algorithm {
     /// Whether the algorithm is post-quantum: ML-DSA, or X-Wing with ML-DSA-44.
     pub fn is_post_quantum(self) -> bool {
         !matches!(self, Algorithm::Ed25519 | Algorithm::X25519)
+    }
+
+    /// Whether keys of this algorithm sign and verify: Ed25519 and ML-DSA, the algorithms of
+    /// [`SigningAlgorithm`]. False for the curve-key algorithms. Go nkeys' `Alg.CanVerify`.
+    pub fn can_verify(self) -> bool {
+        !self.is_curve()
     }
 
     /// Whether the algorithm is a curve-key (sealing) algorithm rather than a signing one.
@@ -175,6 +194,182 @@ impl FromStr for Algorithm {
             .copied()
             .find(|a| a.name() == s)
             .ok_or_else(|| err!(InvalidAlgorithm, "not a known algorithm name"))
+    }
+}
+
+/// The algorithm of a signing key pair, a [`KeyPair`](crate::KeyPair): what its constructors take
+/// and [`KeyPair::algorithm`](crate::KeyPair::algorithm) returns. Go nkeys' `Alg` restricted to
+/// the algorithms of its `SignatureAlgorithms`.
+///
+/// Ed25519 in every build; ML-DSA-44, ML-DSA-65 and ML-DSA-87 need the `pq` feature (on by
+/// default) to make a key, and a build without it refuses them at run time with
+/// [`PostQuantumNotEnabled`](crate::error::ErrorKind::PostQuantumNotEnabled). Every variant exists
+/// in every build. The names are Go's, as [`Algorithm`]'s. The type is `#[non_exhaustive]`: code
+/// matching on it needs a wildcard arm. It has no default, by design.
+///
+/// [`Algorithm`] converts to it with `TryFrom`, which refuses a curve-key algorithm with
+/// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm), and it converts to
+/// [`Algorithm`] with `From`.
+///
+/// ```compile_fail
+/// let _: nats_nkeys::SigningAlgorithm = Default::default();
+/// ```
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SigningAlgorithm {
+    /// Ed25519, the classical signing algorithm: in every build.
+    Ed25519,
+    /// ML-DSA-44 (FIPS 204, NIST category 2), a post-quantum signing algorithm: needs `pq`.
+    MlDsa44,
+    /// ML-DSA-65 (FIPS 204, NIST category 3), a post-quantum signing algorithm: needs `pq`.
+    MlDsa65,
+    /// ML-DSA-87 (FIPS 204, NIST category 5), a post-quantum signing algorithm: needs `pq`.
+    MlDsa87,
+}
+
+/// The algorithm of a curve key, an `XKey` (the `xkeys` feature): what its constructors take and
+/// `XKey::algorithm` returns. Go nkeys' `Alg` restricted to the curve algorithms.
+///
+/// X25519 (the xkv1 sealed format) with `xkeys`; X-Wing with ML-DSA-44 (the xkv2 sealed format)
+/// needs `xkeys-pq` to make a key, and a build without it refuses it at run time with
+/// [`PostQuantumNotEnabled`](crate::error::ErrorKind::PostQuantumNotEnabled). Every variant exists
+/// in every build. The names are Go's, as [`Algorithm`]'s. The type is `#[non_exhaustive]`: code
+/// matching on it needs a wildcard arm. It has no default, by design.
+///
+/// [`Algorithm`] converts to it with `TryFrom`, which refuses a signing algorithm with
+/// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm), and it converts to
+/// [`Algorithm`] with `From`.
+///
+/// ```compile_fail
+/// let _: nats_nkeys::CurveAlgorithm = Default::default();
+/// ```
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CurveAlgorithm {
+    /// X25519, the classical curve-key algorithm (the xkv1 sealed format).
+    X25519,
+    /// X-Wing (MLKEM768-X25519) with an ML-DSA-44 sender key, the post-quantum curve-key
+    /// algorithm (the xkv2 sealed format): needs `xkeys-pq`.
+    XWingMlDsa44,
+}
+
+impl SigningAlgorithm {
+    /// Go nkeys' name of the algorithm, such as `ml-dsa-44`.
+    pub fn name(self) -> &'static str {
+        Algorithm::from(self).name()
+    }
+
+    /// Whether the algorithm is post-quantum: ML-DSA.
+    pub fn is_post_quantum(self) -> bool {
+        Algorithm::from(self).is_post_quantum()
+    }
+}
+
+impl CurveAlgorithm {
+    /// Go nkeys' name of the algorithm, such as `xwing-ml-dsa-44`.
+    pub fn name(self) -> &'static str {
+        Algorithm::from(self).name()
+    }
+
+    /// Whether the algorithm is post-quantum: X-Wing with ML-DSA-44.
+    pub fn is_post_quantum(self) -> bool {
+        Algorithm::from(self).is_post_quantum()
+    }
+}
+
+impl From<SigningAlgorithm> for Algorithm {
+    fn from(alg: SigningAlgorithm) -> Algorithm {
+        match alg {
+            SigningAlgorithm::Ed25519 => Algorithm::Ed25519,
+            SigningAlgorithm::MlDsa44 => Algorithm::MlDsa44,
+            SigningAlgorithm::MlDsa65 => Algorithm::MlDsa65,
+            SigningAlgorithm::MlDsa87 => Algorithm::MlDsa87,
+        }
+    }
+}
+
+impl From<CurveAlgorithm> for Algorithm {
+    fn from(alg: CurveAlgorithm) -> Algorithm {
+        match alg {
+            CurveAlgorithm::X25519 => Algorithm::X25519,
+            CurveAlgorithm::XWingMlDsa44 => Algorithm::XWingMlDsa44,
+        }
+    }
+}
+
+impl TryFrom<Algorithm> for SigningAlgorithm {
+    type Error = Error;
+
+    /// The signing algorithm `alg` is. A curve-key algorithm, X25519 or X-Wing, is refused with
+    /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm), as Go's constructors refuse
+    /// it for a signing role with `ErrInvalidAlgorithm`.
+    fn try_from(alg: Algorithm) -> Result<SigningAlgorithm> {
+        match alg {
+            Algorithm::Ed25519 => Ok(SigningAlgorithm::Ed25519),
+            Algorithm::MlDsa44 => Ok(SigningAlgorithm::MlDsa44),
+            Algorithm::MlDsa65 => Ok(SigningAlgorithm::MlDsa65),
+            Algorithm::MlDsa87 => Ok(SigningAlgorithm::MlDsa87),
+            Algorithm::X25519 | Algorithm::XWingMlDsa44 => Err(err!(
+                InvalidAlgorithm,
+                "{} is a curve-key algorithm, not a signing one; curve keys are XKeys",
+                alg
+            )),
+        }
+    }
+}
+
+impl TryFrom<Algorithm> for CurveAlgorithm {
+    type Error = Error;
+
+    /// The curve-key algorithm `alg` is. A signing algorithm, Ed25519 or ML-DSA, is refused with
+    /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm), as Go's constructors refuse
+    /// it for the curve role with `ErrInvalidAlgorithm`.
+    fn try_from(alg: Algorithm) -> Result<CurveAlgorithm> {
+        match alg {
+            Algorithm::X25519 => Ok(CurveAlgorithm::X25519),
+            Algorithm::XWingMlDsa44 => Ok(CurveAlgorithm::XWingMlDsa44),
+            Algorithm::Ed25519 | Algorithm::MlDsa44 | Algorithm::MlDsa65 | Algorithm::MlDsa87 => {
+                Err(err!(
+                    InvalidAlgorithm,
+                    "{} is a signing algorithm, not a curve-key one; signing keys are KeyPairs",
+                    alg
+                ))
+            }
+        }
+    }
+}
+
+impl fmt::Display for SigningAlgorithm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl fmt::Display for CurveAlgorithm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl FromStr for SigningAlgorithm {
+    type Err = Error;
+
+    /// Parses Go nkeys' name of a signing algorithm, exactly: `ed25519`, `ml-dsa-44`, `ml-dsa-65`
+    /// or `ml-dsa-87`. Any other name, a curve-key algorithm's included, is refused with
+    /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm).
+    fn from_str(s: &str) -> Result<SigningAlgorithm> {
+        Algorithm::from_str(s)?.try_into()
+    }
+}
+
+impl FromStr for CurveAlgorithm {
+    type Err = Error;
+
+    /// Parses Go nkeys' name of a curve-key algorithm, exactly: `x25519` or `xwing-ml-dsa-44`. Any
+    /// other name, a signing algorithm's included, is refused with
+    /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm).
+    fn from_str(s: &str) -> Result<CurveAlgorithm> {
+        Algorithm::from_str(s)?.try_into()
     }
 }
 
@@ -388,6 +583,49 @@ pub(crate) fn decode(input: &[u8]) -> core::result::Result<DecodedKey, PqError> 
         alg: header.alg,
         payload: Zeroizing::new(header.payload.to_vec()),
     })
+}
+
+/// The noun of a kind of key string, as the crate's refusals spell it: the one table of them.
+pub(crate) fn kind_noun(kind: KeyKind) -> &'static str {
+    match kind {
+        KeyKind::Seed => "seed",
+        KeyKind::PublicKey => "public key",
+        KeyKind::Id => "key ID",
+        KeyKind::PrivateKey => "private key",
+    }
+}
+
+/// The refusal, with `IncorrectKeyType`, of a decoded key string of another kind than the one
+/// wanted, such as "expected a public key, got a post-quantum key ID, which names a key but cannot
+/// verify". Every such refusal in the crate is built here, so each case has one message.
+pub(crate) fn wrong_kind(want: KeyKind, got: &DecodedKey) -> Error {
+    err!(
+        IncorrectKeyType,
+        "expected a {}, got a {}{}{}",
+        kind_noun(want),
+        if got.alg.is_post_quantum() {
+            "post-quantum "
+        } else {
+            ""
+        },
+        kind_noun(got.kind),
+        if got.kind == KeyKind::Id && want == KeyKind::PublicKey {
+            ", which names a key but cannot verify"
+        } else {
+            ""
+        }
+    )
+}
+
+/// Decodes a canonical key string (nothing trimmed) with [`decode`] and requires the given kind,
+/// else [`wrong_kind`].
+pub(crate) fn decode_kind(source: &str, want: KeyKind) -> Result<DecodedKey> {
+    let decoded = decode(source.as_bytes()).map_err(|e| e.to_error())?;
+    if decoded.kind == want {
+        Ok(decoded)
+    } else {
+        Err(wrong_kind(want, &decoded))
+    }
 }
 
 /// The prefix byte and algorithm of any key string, as Go nkeys' `Prefix` and `Algorithm` give

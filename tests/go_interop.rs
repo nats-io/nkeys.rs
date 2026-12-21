@@ -18,7 +18,7 @@
 //! message `hello nats`, with seed byte `j` equal to `(131 j + 29 i + 17) mod 256` for record
 //! `i`.
 
-use nats_nkeys::{KeyPair, KeyPairType};
+use nats_nkeys::{Algorithm, KeyPair, KeyPairType, SigningAlgorithm};
 
 struct GoRecord {
     role: u8,
@@ -93,7 +93,7 @@ fn agrees_with_go_nkeys() {
             assert_eq!(usize::from(*b), (131 * j + 29 * i + 17) % 256);
         }
         let role = KeyPairType::try_from(r.role).unwrap();
-        let kp = KeyPair::new_from_raw(role, raw).unwrap();
+        let kp = KeyPair::from_raw_seed(role, SigningAlgorithm::Ed25519, &raw).unwrap();
         assert_eq!(&*kp.seed().unwrap(), r.seed);
         assert_eq!(kp.public_key(), r.public_key);
         assert_eq!(hex(&kp.sign(MESSAGE).unwrap()), r.signature);
@@ -104,6 +104,9 @@ fn agrees_with_go_nkeys() {
 
         let verifier = KeyPair::from_public_key(r.public_key).unwrap();
         verifier.verify(MESSAGE, &unhex(r.signature)).unwrap();
-        assert_eq!(nats_nkeys::decode_seed(r.seed).unwrap(), (r.role, raw));
+        assert_eq!(
+            nats_nkeys::decode_seed(r.seed).unwrap(),
+            (r.role, Algorithm::Ed25519, raw.to_vec())
+        );
     }
 }

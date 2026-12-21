@@ -36,7 +36,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::codec::KeyPairType;
 use crate::error::Error;
-use crate::pqcodec::{self, Algorithm, KeyKind};
+use crate::pqcodec::{self, Algorithm, KeyKind, SigningAlgorithm};
 use crate::secret::{SecretString, secret_from_ascii};
 use crate::{MAX_CONTEXT_LENGTH, Result, err};
 
@@ -74,12 +74,25 @@ impl Level {
         }
     }
 
-    fn algorithm(self) -> Algorithm {
-        match self {
-            Level::L44 => Algorithm::MlDsa44,
-            Level::L65 => Algorithm::MlDsa65,
-            Level::L87 => Algorithm::MlDsa87,
+    fn of_signing(alg: SigningAlgorithm) -> Option<Level> {
+        match alg {
+            SigningAlgorithm::MlDsa44 => Some(Level::L44),
+            SigningAlgorithm::MlDsa65 => Some(Level::L65),
+            SigningAlgorithm::MlDsa87 => Some(Level::L87),
+            SigningAlgorithm::Ed25519 => None,
         }
+    }
+
+    fn signing_algorithm(self) -> SigningAlgorithm {
+        match self {
+            Level::L44 => SigningAlgorithm::MlDsa44,
+            Level::L65 => SigningAlgorithm::MlDsa65,
+            Level::L87 => SigningAlgorithm::MlDsa87,
+        }
+    }
+
+    fn algorithm(self) -> Algorithm {
+        self.signing_algorithm().into()
     }
 }
 
@@ -159,17 +172,17 @@ fn derive(level: Level, seed: &[u8; 32]) -> (SigningKey, Box<[u8]>) {
 
 impl KeyPair {
     /// Generates a key pair of the given role and ML-DSA algorithm from the operating system's
-    /// random number generator.
+    /// random number generator. Go nkeys main's `CreatePair(prefix, alg)`.
     ///
-    /// Refuses [`KeyPairType::Curve`] and an algorithm other than ML-DSA-44, ML-DSA-65 or
-    /// ML-DSA-87 with [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm). Fails
+    /// Refuses [`KeyPairType::Curve`] and [`SigningAlgorithm::Ed25519`] with
+    /// [`InvalidAlgorithm`](crate::error::ErrorKind::InvalidAlgorithm). Fails
     /// with [`SignatureError`](crate::error::ErrorKind::SignatureError) if the random number
     /// generator fails.
     ///
     /// Not available on wasm32-unknown-unknown; use [`from_raw_seed`](Self::from_raw_seed)
     /// there.
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    pub fn new(kp_type: KeyPairType, alg: Algorithm) -> Result<KeyPair> {
+    pub fn new(kp_type: KeyPairType, alg: SigningAlgorithm) -> Result<KeyPair> {
         let level = check_role_and_algorithm(&kp_type, alg)?;
         let mut seed = Zeroizing::new([0u8; 32]);
         crate::fill_random(&mut *seed)?;
@@ -177,25 +190,26 @@ impl KeyPair {
     }
 
     /// Builds a key pair of the given role and ML-DSA algorithm from a 32-byte seed, FIPS
-    /// 204's ξ. Go nkeys' `FromRawSeedWithAlg`.
+    /// 204's ξ. Go nkeys main's `FromRawSeed(prefix, alg, rawSeed)` (v0.5.1's
+    /// `FromRawSeedWithAlg`).
     ///
-    /// The bytes must come from a cryptographically secure random source. Refuses a seed that
-    /// is not 32 bytes with [`InvalidKeyLength`](crate::error::ErrorKind::InvalidKeyLength), and
-    /// a role and algorithm as [`new`](Self::new) does.
-    pub fn from_raw_seed(kp_type: KeyPairType, alg: Algorithm, seed: &[u8]) -> Result<KeyPair> {
+    /// The seed is borrowed, as by [`crate::KeyPair::from_raw_seed`]: `&[u8]`, `&[u8; 32]`,
+    /// `&Vec<u8>` and `&Zeroizing<[u8; 32]>` all go in as they are, and it stays the caller's to
+    /// wipe. The crate copies it once, into the key pair, where it is wiped on drop. The seed is
+    /// raw bytes: a `&str` is taken as its UTF-8 bytes, not decoded, so an encoded seed (`S…`) goes
+    /// to [`from_seed`](Self::from_seed) instead. The bytes must come from a cryptographically
+    /// secure random source. Refuses a role and algorithm as [`new`](Self::new) does, then a seed
+    /// that is not 32 bytes with [`InvalidKeyLength`](crate::error::ErrorKind::InvalidKeyLength).
+    pub fn from_raw_seed<S: AsRef<[u8]> + ?Sized>(
+        kp_type: KeyPairType,
+        alg: SigningAlgorithm,
+        seed: &S,
+    ) -> Result<KeyPair> {
         let level = check_role_and_algorithm(&kp_type, alg)?;
-        let seed: &[u8; 32] = seed.try_into().map_err(|_| {
-            err!(
-                InvalidKeyLength,
-                "expected a 32-byte seed, got {} bytes",
-                seed.len()
-            )
-        })?;
-        Ok(Self::from_checked_seed(
-            kp_type,
-            level,
-            Zeroizing::new(*seed),
-        ))
+        let raw = crate::raw_seed(seed.as_ref())?;
+        let mut seed = Zeroizing::new([0u8; 32]);
+        seed.copy_from_slice(raw);
+        Ok(Self::from_checked_seed(kp_type, level, seed))
     }
 
     /// Builds a key pair from an encoded ML-DSA seed, such as `SUPQ2…`.
@@ -205,7 +219,7 @@ impl KeyPair {
     /// [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType): use
     /// [`KeyPair::from_seed`](crate::KeyPair::from_seed) for any signing seed.
     pub fn from_seed(source: &str) -> Result<KeyPair> {
-        let decoded = decode_kind(crate::trim_key(source), KeyKind::Seed)?;
+        let decoded = pqcodec::decode_kind(crate::trim_key(source), KeyKind::Seed)?;
         let level = Level::of(decoded.alg).ok_or_else(|| not_mldsa(decoded.alg))?;
         let role = decoded.role.expect("a seed has a role");
         let mut seed = Zeroizing::new([0u8; 32]);
@@ -221,7 +235,7 @@ impl KeyPair {
     /// with [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType): an ID names a key
     /// but cannot verify. Refuses an Ed25519 or curve key the same way.
     pub fn from_public_key(source: &str) -> Result<KeyPair> {
-        let decoded = decode_kind(crate::trim_key(source), KeyKind::PublicKey)?;
+        let decoded = pqcodec::decode_kind(crate::trim_key(source), KeyKind::PublicKey)?;
         let level = Level::of(decoded.alg).ok_or_else(|| not_mldsa(decoded.alg))?;
         Ok(KeyPair {
             kp_type: decoded.role.expect("a public key has a role"),
@@ -278,8 +292,8 @@ impl KeyPair {
     }
 
     /// The algorithm of this key pair: ML-DSA-44, ML-DSA-65 or ML-DSA-87.
-    pub fn algorithm(&self) -> Algorithm {
-        self.level.algorithm()
+    pub fn algorithm(&self) -> SigningAlgorithm {
+        self.level.signing_algorithm()
     }
 
     /// Signs `input` with the empty context, hedged. Go nkeys' `Sign`.
@@ -461,9 +475,9 @@ fn wrong_signature_length(level: Level, len: usize) -> Error {
     )
 }
 
-fn check_role_and_algorithm(kp_type: &KeyPairType, alg: Algorithm) -> Result<Level> {
-    match Level::of(alg) {
-        Some(level) if alg.allows_role(kp_type) => Ok(level),
+fn check_role_and_algorithm(kp_type: &KeyPairType, alg: SigningAlgorithm) -> Result<Level> {
+    match Level::of_signing(alg) {
+        Some(level) if !matches!(kp_type, KeyPairType::Curve) => Ok(level),
         _ => Err(err!(
             InvalidAlgorithm,
             "an ML-DSA key pair needs ML-DSA-44, ML-DSA-65 or ML-DSA-87 and a signing role, not {} \
@@ -480,28 +494,4 @@ fn not_mldsa(alg: Algorithm) -> Error {
         "expected an ML-DSA key, got {}; use nats_nkeys::KeyPair, or XKey for curve keys",
         alg
     )
-}
-
-/// Decodes `source` and requires the given kind.
-pub(crate) fn decode_kind(source: &str, want: KeyKind) -> Result<pqcodec::DecodedKey> {
-    let decoded = pqcodec::decode(source.as_bytes()).map_err(|e| e.to_error())?;
-    if decoded.kind == want {
-        Ok(decoded)
-    } else {
-        Err(err!(
-            IncorrectKeyType,
-            "expected a {}, got a {}",
-            kind_noun(want),
-            kind_noun(decoded.kind)
-        ))
-    }
-}
-
-pub(crate) fn kind_noun(kind: KeyKind) -> &'static str {
-    match kind {
-        KeyKind::Seed => "seed",
-        KeyKind::PublicKey => "public key",
-        KeyKind::Id => "key ID, which names a key but cannot verify",
-        KeyKind::PrivateKey => "private key",
-    }
 }

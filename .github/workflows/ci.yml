@@ -31,6 +31,8 @@ jobs:
       - run: cargo +${{ matrix.toolchain }} test --locked --no-default-features
       - run: cargo +${{ matrix.toolchain }} test --locked
       - run: cargo +${{ matrix.toolchain }} test --locked --features xkeys
+      # xkeys without pq: the constructors refuse ML-DSA and X-Wing at run time there.
+      - run: cargo +${{ matrix.toolchain }} test --locked --no-default-features --features xkeys
       - run: cargo +${{ matrix.toolchain }} test --locked --features xkeys-pq
 
   aws-lc:
@@ -85,6 +87,7 @@ jobs:
       - run: cargo +stable clippy --all-targets --locked --no-default-features -- -D warnings
       - run: cargo +stable clippy --all-targets --locked -- -D warnings
       - run: cargo +stable clippy --all-targets --locked --features xkeys -- -D warnings
+      - run: cargo +stable clippy --all-targets --locked --no-default-features --features xkeys -- -D warnings
       - run: cargo +stable clippy --all-targets --locked --features xkeys,aws-lc -- -D warnings
       - run: cargo +stable clippy --all-targets --locked --features xkeys-pq -- -D warnings
       - run: cargo +stable clippy --all-targets --locked --features xkeys-pq,aws-lc -- -D warnings

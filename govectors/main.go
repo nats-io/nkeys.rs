@@ -73,6 +73,19 @@ func must[T any](v T, err error) T {
 	return v
 }
 
+// decode is Go nkeys' Decode of an Ed25519 or X25519 public key, without the algorithm it
+// returns; any other algorithm is a bug in the generator.
+func decode(prefix nkeys.PrefixByte, src string) []byte {
+	alg, raw, err := nkeys.Decode(prefix, []byte(src))
+	if err != nil {
+		panic(err)
+	}
+	if alg != nkeys.AlgEd25519 && alg != nkeys.AlgX25519 {
+		panic(fmt.Sprintf("decode: %s is not a classical algorithm", alg))
+	}
+	return raw
+}
+
 func hx(b []byte) string { return hex.EncodeToString(b) }
 
 type Signature struct {
@@ -182,14 +195,14 @@ func parseCase(id, class, input string) Parse {
 	p := Parse{ID: id, Class: class, Input: hx([]byte(input))}
 	if kp, err := nkeys.FromPublicKey(input); err == nil {
 		pk := must(kp.PublicKey())
-		raw := must(nkeys.Decode(nkeys.Prefix(pk), []byte(pk)))
+		raw := decode(nkeys.Prefix(pk), pk)
 		p.FromPublicKey = Result{OK: true, Role: publicRole(pk), PublicKey: pk, Key: hx(raw)}
 	}
 	if kp, err := nkeys.FromSeed([]byte(input)); err == nil {
 		pk := must(kp.PublicKey())
 		p.FromSeed = Result{OK: true, Role: publicRole(pk), PublicKey: pk}
 	}
-	if role, raw, err := nkeys.DecodeSeed([]byte(input)); err == nil {
+	if role, _, raw, err := nkeys.DecodeSeed([]byte(input)); err == nil {
 		p.DecodeSeed = Result{OK: true, Role: roleName(role), Key: hx(raw)}
 	}
 	p.IsValidPublicKey = nkeys.IsValidPublicKey(input)
@@ -269,7 +282,7 @@ func main() {
 		for k := 0; k < 3; k++ {
 			s := newStream(fmt.Sprintf("ed25519 %s %d", roleName(role), k))
 			raw := s.bytes(32)
-			kp := must(nkeys.CreatePairWithRand(role, bytes.NewReader(raw)))
+			kp := must(nkeys.CreatePairWithRand(role, nkeys.AlgEd25519, bytes.NewReader(raw)))
 			v := Ed25519Key{
 				Role:       roleName(role),
 				Raw:        hx(raw),
@@ -289,7 +302,7 @@ func main() {
 	var curves []nkeys.KeyPair
 	for k := 0; k < 6; k++ {
 		raw := newStream(fmt.Sprintf("curve %d", k)).bytes(32)
-		kp := must(nkeys.CreateCurveKeysWithRand(bytes.NewReader(raw)))
+		kp := must(nkeys.CreateCurveKeysWithRand(nkeys.AlgX25519, bytes.NewReader(raw)))
 		curves = append(curves, kp)
 		o.Curve = append(o.Curve, CurveKey{
 			Raw:        hx(raw),
@@ -340,18 +353,18 @@ func main() {
 		}
 	}
 	// Low bits in the seed's role byte and in a public key's prefix byte, CRC recomputed.
-	_, rawSeed, _ := nkeys.DecodeSeed([]byte(userSeed))
+	_, _, rawSeed, _ := nkeys.DecodeSeed([]byte(userSeed))
 	for _, low := range []byte{1, 4, 7} {
 		b1 := byte(nkeys.PrefixByteSeed) | byte(nkeys.PrefixByteUser)>>5
 		b2 := (byte(nkeys.PrefixByteUser)&31)<<3 | low
 		add(fmt.Sprintf("role-low-bits/%d", low), "role-low-bits", frame(append([]byte{b1, b2}, rawSeed...)))
 	}
-	userRaw := must(nkeys.Decode(nkeys.PrefixByteUser, []byte(userPub)))
+	userRaw := decode(nkeys.PrefixByteUser, userPub)
 	for _, low := range []byte{1, 7} {
 		add(fmt.Sprintf("prefix-low-bits/user-%d", low), "prefix-low-bits",
 			frame(append([]byte{byte(nkeys.PrefixByteUser) | low}, userRaw...)))
 	}
-	curveRaw := must(nkeys.Decode(nkeys.PrefixByteCurve, []byte(curvePub)))
+	curveRaw := decode(nkeys.PrefixByteCurve, curvePub)
 	add("prefix-low-bits/curve-5", "prefix-low-bits", frame(append([]byte{byte(nkeys.PrefixByteCurve) | 5}, curveRaw...)))
 	for n := 5; n <= 9; n++ {
 		add(fmt.Sprintf("ff-tail/seed-%d", n), "ff-tail", userSeed+strings.Repeat("\xff", n))
@@ -387,7 +400,7 @@ func main() {
 		for _, sign := range []byte{0, 0x80} {
 			raw := must(hex.DecodeString(h))
 			raw[31] |= sign
-			add(fmt.Sprintf("small-order/%d-sign-%d", i, sign>>7), "small-order", string(must(nkeys.Encode(nkeys.PrefixByteUser, raw))))
+			add(fmt.Sprintf("small-order/%d-sign-%d", i, sign>>7), "small-order", string(must(nkeys.Encode(nkeys.PrefixByteUser, nkeys.AlgEd25519, raw))))
 		}
 	}
 	for i, h := range []string{
@@ -395,7 +408,7 @@ func main() {
 		"0700000000000000000000000000000000000000000000000000000000000000",
 	} {
 		raw := must(hex.DecodeString(h))
-		add(fmt.Sprintf("not-a-point/%d", i), "not-a-point", string(must(nkeys.Encode(nkeys.PrefixByteAccount, raw))))
+		add(fmt.Sprintf("not-a-point/%d", i), "not-a-point", string(must(nkeys.Encode(nkeys.PrefixByteAccount, nkeys.AlgEd25519, raw))))
 	}
 	// Ed25519 keys whose y is not reduced (y >= p) but which decode as curve points and are not
 	// on the small-order list: Go nkeys and the crate both accept them.
@@ -408,10 +421,10 @@ func main() {
 		{nkeys.PrefixByteOperator, "f1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}, // y = p + 4, sign bit set
 	} {
 		raw := must(hex.DecodeString(c.h))
-		add("non-canonical-y/"+roleName(c.role)+"-"+c.h[:4], "canonical", string(must(nkeys.Encode(c.role, raw))))
+		add("non-canonical-y/"+roleName(c.role)+"-"+c.h[:4], "canonical", string(must(nkeys.Encode(c.role, nkeys.AlgEd25519, raw))))
 	}
 	// Curve keys have no small-order rule.
-	add("curve-zero/public", "canonical", string(must(nkeys.Encode(nkeys.PrefixByteCurve, make([]byte, 32)))))
+	add("curve-zero/public", "canonical", string(must(nkeys.Encode(nkeys.PrefixByteCurve, nkeys.AlgX25519, make([]byte, 32)))))
 
 	// Curve peers of every wrong length, a seed as a peer, and line endings: Go nkeys refuses each
 	// in Seal and Open.
@@ -469,7 +482,7 @@ func main() {
 		for _, top := range []byte{0, 0x80} {
 			raw := must(hex.DecodeString(l.hex))
 			raw[31] |= top
-			peer := string(must(nkeys.Encode(nkeys.PrefixByteCurve, raw)))
+			peer := string(must(nkeys.Encode(nkeys.PrefixByteCurve, nkeys.AlgX25519, raw)))
 			_, sealErr := curves[1].SealWithRand([]byte("x"), peer, bytes.NewReader(lowNonces.bytes(24)))
 			var priv, pub [32]byte
 			var nonce [24]byte
@@ -489,7 +502,7 @@ func main() {
 		if len(pub) == ed25519.PublicKeySize {
 			v.GoCrypto = ed25519.Verify(ed25519.PublicKey(pub), msg, sig)
 		}
-		v.Encoded = string(must(nkeys.Encode(nkeys.PrefixByteUser, pub)))
+		v.Encoded = string(must(nkeys.Encode(nkeys.PrefixByteUser, nkeys.AlgEd25519, pub)))
 		if kp, err := nkeys.FromPublicKey(v.Encoded); err == nil {
 			v.GoNkeysKey = true
 			v.GoNkeysSigs = kp.Verify(msg, sig) == nil

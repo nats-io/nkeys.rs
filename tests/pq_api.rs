@@ -21,13 +21,17 @@ use std::str::FromStr;
 
 use nats_nkeys::error::ErrorKind;
 use nats_nkeys::{
-    Algorithm, KeyKind, KeyPair, KeyPairType, check_id, check_public_key, decode_key,
-    encode_public_key, encode_seed, id_from_public_key, is_valid_account_id, is_valid_id,
-    is_valid_public_key, is_valid_public_user_key, is_valid_user_id, match_public_key_to_id,
-    parse_decorated_nkey, parse_decorated_user_nkey, parse_key_file,
+    Algorithm, KeyKind, KeyPair, KeyPairType, SigningAlgorithm, check_id, check_public_key,
+    decode_key, encode_public_key, encode_seed, id_from_public_key, is_valid_account_id,
+    is_valid_id, is_valid_public_key, is_valid_public_user_key, is_valid_user_id,
+    match_public_key_to_id, parse_decorated_nkey, parse_decorated_user_nkey, parse_key_file,
 };
 
-const MLDSA: [Algorithm; 3] = [Algorithm::MlDsa44, Algorithm::MlDsa65, Algorithm::MlDsa87];
+const MLDSA: [SigningAlgorithm; 3] = [
+    SigningAlgorithm::MlDsa44,
+    SigningAlgorithm::MlDsa65,
+    SigningAlgorithm::MlDsa87,
+];
 const SIGNING_ROLES: [KeyPairType; 5] = [
     KeyPairType::Operator,
     KeyPairType::Account,
@@ -65,12 +69,13 @@ fn algorithm_names_round_trip() {
 fn every_role_and_algorithm_round_trips() {
     for alg in MLDSA {
         let (public_len, id_len) = match alg {
-            Algorithm::MlDsa44 => (2108, 60),
-            Algorithm::MlDsa65 => (3132, 85),
+            SigningAlgorithm::MlDsa44 => (2108, 60),
+            SigningAlgorithm::MlDsa65 => (3132, 85),
             _ => (4156, 111),
         };
         for role in SIGNING_ROLES {
-            let kp = KeyPair::new_with_algorithm(role.clone(), alg).unwrap();
+            let kp = KeyPair::new(role.clone(), alg).unwrap();
+            assert!(matches!(kp, KeyPair::MlDsa(_)));
             assert_eq!(kp.algorithm(), alg);
             assert_eq!(kp.key_pair_type(), role);
             let seed = kp.seed().unwrap();
@@ -95,51 +100,95 @@ fn every_role_and_algorithm_round_trips() {
     }
 }
 
+/// The role-named constructors make the algorithm they are given, ML-DSA included, as Go nkeys
+/// main's `CreateUser(alg)` family does; and a child key can take its issuer's algorithm.
 #[test]
-fn key_pair_new_still_generates_ed25519() {
-    let kp = KeyPair::new(KeyPairType::User).unwrap();
-    assert_eq!(kp.algorithm(), Algorithm::Ed25519);
-    assert_eq!(kp.id(), kp.public_key());
-    assert_eq!(KeyPair::new_user().algorithm(), Algorithm::Ed25519);
-    let ed = KeyPair::new_with_algorithm(KeyPairType::Account, Algorithm::Ed25519).unwrap();
-    assert_eq!(ed.public_key().len(), 56);
-    let raw = KeyPair::from_raw_seed(KeyPairType::Account, Algorithm::Ed25519, &[9; 32]).unwrap();
-    assert_eq!(
-        raw.public_key(),
-        KeyPair::new_from_raw(KeyPairType::Account, [9; 32])
-            .unwrap()
-            .public_key()
-    );
+fn role_named_constructors_take_the_algorithm() {
+    type Generate = fn(SigningAlgorithm) -> Result<KeyPair, nats_nkeys::error::Error>;
+    let named: [(Generate, KeyPairType); 5] = [
+        (KeyPair::new_user, KeyPairType::User),
+        (KeyPair::new_account, KeyPairType::Account),
+        (KeyPair::new_operator, KeyPairType::Operator),
+        (KeyPair::new_server, KeyPairType::Server),
+        (KeyPair::new_cluster, KeyPairType::Cluster),
+    ];
+    for alg in MLDSA.into_iter().chain([SigningAlgorithm::Ed25519]) {
+        for (new, role) in &named {
+            let kp = new(alg).unwrap();
+            assert_eq!(kp.algorithm(), alg);
+            assert_eq!(&kp.key_pair_type(), role);
+        }
+    }
+    let account = KeyPair::new_account(SigningAlgorithm::MlDsa65).unwrap();
+    let user = KeyPair::new_user(account.algorithm()).unwrap();
+    assert_eq!(user.algorithm(), SigningAlgorithm::MlDsa65);
+    assert!(user.id().starts_with("UPQ3"));
+}
+
+/// The concrete ML-DSA type takes the signing algorithm too, and refuses Ed25519 and the curve
+/// role with `InvalidAlgorithm`, as before.
+#[test]
+fn the_concrete_ml_dsa_type_takes_a_signing_algorithm() {
+    for alg in MLDSA {
+        let kp =
+            nats_nkeys::mldsa::KeyPair::from_raw_seed(KeyPairType::User, alg, &[3; 32]).unwrap();
+        assert_eq!(kp.algorithm(), alg);
+        // The seed goes in as `KeyPair::from_raw_seed` takes it: a wiped buffer, a slice, a Vec.
+        let seed = zeroize::Zeroizing::new([3u8; 32]);
+        for again in [
+            nats_nkeys::mldsa::KeyPair::from_raw_seed(KeyPairType::User, alg, &seed),
+            nats_nkeys::mldsa::KeyPair::from_raw_seed(KeyPairType::User, alg, &seed[..]),
+            nats_nkeys::mldsa::KeyPair::from_raw_seed(KeyPairType::User, alg, &seed.to_vec()),
+        ] {
+            assert_eq!(&*again.unwrap().seed().unwrap(), &*kp.seed().unwrap());
+        }
+        let e = nats_nkeys::mldsa::KeyPair::from_raw_seed(KeyPairType::User, alg, &[3; 31])
+            .unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidKeyLength);
+        assert_eq!(
+            &*KeyPair::from_raw_seed(KeyPairType::User, alg, &[3; 32])
+                .unwrap()
+                .seed()
+                .unwrap(),
+            &*kp.seed().unwrap()
+        );
+        let e = nats_nkeys::mldsa::KeyPair::new(KeyPairType::Curve, alg).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidAlgorithm);
+    }
+    let e =
+        nats_nkeys::mldsa::KeyPair::new(KeyPairType::User, SigningAlgorithm::Ed25519).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::InvalidAlgorithm);
 }
 
 #[test]
 fn roles_and_algorithms_that_do_not_go_together() {
-    for alg in MLDSA.into_iter().chain([Algorithm::Ed25519]) {
+    for alg in MLDSA.into_iter().chain([SigningAlgorithm::Ed25519]) {
         let e = KeyPair::from_raw_seed(KeyPairType::Curve, alg, &[0; 32]).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidAlgorithm, "{alg}");
-        let e = KeyPair::new_with_algorithm(KeyPairType::Curve, alg).unwrap_err();
+        let e = KeyPair::new(KeyPairType::Curve, alg).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidAlgorithm, "{alg}");
         assert_eq!(
-            encode_seed(KeyPairType::Curve, alg, &[0; 32])
+            encode_seed(KeyPairType::Curve, alg.into(), &[0; 32])
                 .unwrap_err()
                 .kind(),
             ErrorKind::InvalidAlgorithm
         );
     }
+    // A curve algorithm cannot be given to a KeyPair's constructor: it is not a SigningAlgorithm,
+    // and converting one is refused as Go refuses a curve algorithm for a signing role.
     for alg in [Algorithm::X25519, Algorithm::XWingMlDsa44] {
+        let e = SigningAlgorithm::try_from(alg).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidAlgorithm, "{alg}");
         for role in SIGNING_ROLES {
-            let e = KeyPair::from_raw_seed(role.clone(), alg, &[0; 32]).unwrap_err();
+            let e = encode_seed(role.clone(), alg, &[0; 32]).unwrap_err();
             assert_eq!(e.kind(), ErrorKind::InvalidAlgorithm, "{alg}");
         }
-        // The curve role goes with the curve algorithms, but a KeyPair holds no curve key.
-        let e = KeyPair::from_raw_seed(KeyPairType::Curve, alg, &[0; 32]).unwrap_err();
-        assert_eq!(e.kind(), ErrorKind::IncorrectKeyType, "{alg}");
     }
     for len in [0, 31, 33] {
-        let e = KeyPair::from_raw_seed(KeyPairType::User, Algorithm::MlDsa44, &vec![0; len])
+        let e = KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::MlDsa44, &vec![0; len])
             .unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidKeyLength);
-        let e = KeyPair::from_raw_seed(KeyPairType::User, Algorithm::Ed25519, &vec![0; len])
+        let e = KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::Ed25519, &vec![0; len])
             .unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidKeyLength);
         let e = encode_seed(KeyPairType::User, Algorithm::MlDsa44, &vec![0; len]).unwrap_err();
@@ -197,8 +246,8 @@ fn curve_keys_stay_out_of_key_pairs() {
 
 #[test]
 fn ids_and_public_keys() {
-    let a = KeyPair::from_raw_seed(KeyPairType::User, Algorithm::MlDsa44, &[1; 32]).unwrap();
-    let b = KeyPair::from_raw_seed(KeyPairType::User, Algorithm::MlDsa44, &[2; 32]).unwrap();
+    let a = KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::MlDsa44, &[1; 32]).unwrap();
+    let b = KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::MlDsa44, &[2; 32]).unwrap();
     match_public_key_to_id(&a.public_key(), &a.id()).unwrap();
     assert_eq!(
         match_public_key_to_id(&a.public_key(), &b.id())
@@ -234,7 +283,8 @@ fn ids_and_public_keys() {
     );
 
     // An Ed25519 public key is its own ID.
-    let ed = KeyPair::new_from_raw(KeyPairType::User, [3; 32]).unwrap();
+    let ed =
+        KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::Ed25519, &[3; 32]).unwrap();
     assert!(is_valid_id(&ed.public_key()));
     assert_eq!(
         id_from_public_key(&ed.public_key()).unwrap(),
@@ -252,7 +302,8 @@ fn ids_and_public_keys() {
 /// ignore nothing, as Go's `IsValidPublic*Key` do not.
 #[test]
 fn post_quantum_strings_are_strict() {
-    let kp = KeyPair::from_raw_seed(KeyPairType::User, Algorithm::MlDsa65, &[5; 32]).unwrap();
+    let kp =
+        KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::MlDsa65, &[5; 32]).unwrap();
     let seed = kp.seed().unwrap().to_string();
     let public = kp.public_key();
     for padded in [
@@ -293,7 +344,8 @@ fn post_quantum_strings_are_strict() {
 
 #[test]
 fn credentials_and_key_files_hold_post_quantum_seeds() {
-    let kp = KeyPair::from_raw_seed(KeyPairType::User, Algorithm::MlDsa44, &[7; 32]).unwrap();
+    let kp =
+        KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::MlDsa44, &[7; 32]).unwrap();
     let seed = kp.seed().unwrap();
     let creds = format!(
         "-----BEGIN NATS USER JWT-----\neyJ0eXAi.eyJqdGki.c_XQT04w\n------END NATS USER JWT------\n\n\
@@ -322,7 +374,8 @@ fn credentials_and_key_files_hold_post_quantum_seeds() {
 
 #[test]
 fn debug_shows_no_secret() {
-    let kp = KeyPair::from_raw_seed(KeyPairType::Server, Algorithm::MlDsa87, &[8; 32]).unwrap();
+    let kp =
+        KeyPair::from_raw_seed(KeyPairType::Server, SigningAlgorithm::MlDsa87, &[8; 32]).unwrap();
     let seed = kp.seed().unwrap();
     let shown = format!("{kp:?}");
     assert_eq!(shown, "KeyPair (Server, ml-dsa-87)");
@@ -338,7 +391,8 @@ fn debug_shows_no_secret() {
 /// same signature each time; other bytes give other signatures; every one verifies.
 #[test]
 fn signing_with_given_randomness() {
-    let kp = KeyPair::from_raw_seed(KeyPairType::User, Algorithm::MlDsa44, &[4; 32]).unwrap();
+    let kp =
+        KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::MlDsa44, &[4; 32]).unwrap();
     let KeyPair::MlDsa(m) = &kp else {
         panic!("an ML-DSA key pair")
     };

@@ -34,12 +34,25 @@ reads a key's algorithm from its header as Go's `Algorithm` does, which jwt v2.9
 to reach Go's verdicts.
 
 - `KeyPair` gains a variant, `MlDsa(mldsa::KeyPair)`. `KeyPair::from_seed` and
-  `KeyPair::from_public_key` take either kind of seed or public key. `KeyPair::new` and the
-  `new_user` family generate Ed25519, as Go v0.5.1's `CreatePair` and `CreateUser` family do
-  (Go's pull request defaulted to ML-DSA-44 until the release; changing a default silently would
-  be a breaking change here). `new_with_algorithm(role, alg)` and `from_raw_seed(role, alg, &[u8])`
-  (Go's `CreatePairWithAlg`, `FromRawSeedWithAlg`) choose.
-- `algorithm()`, and `id()`: the public key for Ed25519, the hash ID for ML-DSA.
+  `KeyPair::from_public_key` take either kind of seed or public key.
+- Every constructor that makes a key takes its algorithm, and the crate has no default, as Go
+  nkeys main has none: the v1 API of
+  [nats-io/nkeys#108](https://github.com/nats-io/nkeys/pull/108), merged and not yet tagged (no
+  v1.0.0 is released). 0.2.0 made this change; 0.1 defaulted to Ed25519 and X25519, as Go v0.5.1,
+  the latest release, does, and Go's pull request #101 defaulted to ML-DSA-44 until its release:
+  a default moves, and each move silently changes what the same code makes.
+  `KeyPair::new(role, alg)`, the `new_user(alg)` family and `from_raw_seed(role, alg, &seed)` (Go
+  nkeys main's `CreatePair`, `CreateUser` and `FromRawSeed`) take a `SigningAlgorithm`;
+  `XKey::new(alg)` and `XKey::from_raw_seed(alg, &seed)` (Go nkeys main's `CreateCurveKeys` and
+  `FromRawSeed` with the curve prefix) a `CurveAlgorithm`. The two
+  narrower enums make a signing algorithm for a curve key, and the reverse, a compile error;
+  `Algorithm` stays what the decoders report, with `From` and `TryFrom` between it and them.
+  Every variant exists in every build: an algorithm the build lacks the feature for is refused at
+  run time with `ErrorKind::PostQuantumNotEnabled`, after the checks that hold in every build (the
+  role, then a raw seed's length).
+- `algorithm()`, and `id()`: the public key for Ed25519, the hash ID for ML-DSA. Both are in every
+  build, so a child key can take its issuer's algorithm, `KeyPair::new_user(account.algorithm())`,
+  without `pq`.
 - `sign` / `verify` are the empty context. `sign_with_context(input, ctx)` /
   `verify_with_context(input, sig, ctx)` take `&[u8]`, at most 255 bytes, else
   `ErrorKind::InvalidContext`; a non-empty context on Ed25519 is `ErrorKind::ContextNotSupported`
@@ -58,21 +71,31 @@ to reach Go's verdicts.
   `is_valid_id` and the typed `is_valid_*_id`. `check_public_key` and `is_valid_public_*` accept
   full post-quantum public keys. An ID is not a public key and a full post-quantum public key is not
   an ID (`IncorrectKeyType`).
+- The module-level `decode_seed` and `from_public_key` are Go nkeys main's `DecodeSeed` and
+  `FromPublicKey`: each returns the prefix byte, the `Algorithm` and a `Vec<u8>`, for a seed or
+  full public key of any algorithm, in every build, since they decode and make no key.
+  `from_public_key` checks the key material as `FromPublicKey` does (an X-Wing key's ML-KEM-768
+  part, with the crate's own check, compiled into every build); `decode_seed`'s seed is not wiped.
+  Whether a build can use a key is what `KeyPair::from_public_key`, `XKey::from_public_key` and
+  `check_public_key` answer. 0.2.0 made this change; 0.1 returned
+  `(u8, [u8; 32])` and refused every post-quantum string with `InvalidAlgorithm`, as Go v0.5.1's
+  classical-only `Decode` and `DecodeSeed` did.
 - In every build, `algorithm` and `prefix` (Go's `Algorithm` and `Prefix`) read only the encoding,
   the CRC and the header of a key string of any kind, and a seed's length: nothing is trimmed, and
   any other kind of key may have a payload of any length.
 - Public keys and signatures cross the API as `String`, `&[u8]` and `Vec<u8>`; no new public type
   has a fixed key or signature size.
-- Errors: five new kinds, in every build: `PostQuantumNotEnabled` (a valid post-quantum string
-  given to a build without the feature it needs), `InvalidAlgorithm` (role and algorithm do not go
-  together, unknown name), `InvalidContext`, `ContextNotSupported`, `KeyIdMismatch`.
+- Errors: five new kinds, in every build: `PostQuantumNotEnabled` (a valid post-quantum key
+  string, or a post-quantum algorithm given to a constructor, in a build without the feature it
+  needs), `InvalidAlgorithm` (role and algorithm do not go together, unknown name),
+  `InvalidContext`, `ContextNotSupported`, `KeyIdMismatch`.
 
 The two halves of the API differ in shape, by choice: signing keys are a top-level enum,
 `KeyPair`, over concrete types (`ed25519::KeyPair`, `mldsa::KeyPair`), while curve keys stay one
 type, `XKey`, holding X25519 or X-Wing behind a private variant, as Go has one curve key-pair type.
-So `XKey::new_from_raw` and `seal_with_nonce` are X25519-only methods of a type that is now
-multi-algorithm, and a caller cannot say "X25519 only" in the type; nothing needs to change for
-that before 1.0 unless symmetry is wanted.
+So `seal_with_nonce` is an X25519-only method of a type that is now multi-algorithm, and a caller
+cannot say "X25519 only" in the type; nothing needs to change for that before 1.0 unless symmetry
+is wanted.
 
 ## Parsing
 

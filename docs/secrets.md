@@ -8,9 +8,14 @@ These copies are not wiped:
   moving a signing key into a key pair, a key pair out of a constructor, or an `XKey` can leave an
   unwiped copy of the seed in a stack frame. With AWS-LC the crate's own copy moves the same way;
   AWS-LC's stays where AWS-LC allocated it.
-- **Arguments by value.** The `[u8; 32]` passed to `KeyPair::new_from_raw` or
-  `XKey::new_from_raw`: the crate wipes only its own copy. The seed slice given to
-  `KeyPair::from_raw_seed` or `XKey::from_raw_seed` stays the caller's.
+- **Raw seeds.** No constructor takes a seed by value: `KeyPair::from_raw_seed`,
+  `XKey::from_raw_seed` and the concrete types' `from_raw_seed` borrow it, so it stays the
+  caller's, to hold in a `Zeroizing` buffer and wipe. The key keeps the copies the README's
+  "Secrets" section lists, each wiped: one copy of the seed, or two for an Ed25519 key pair with
+  `aws-lc` or `fips` (the crate's own and AWS-LC's).
+- **`decode_seed`.** The module-level `decode_seed` returns the seed in a plain `Vec<u8>`, not
+  wiped when dropped, as Go's `DecodeSeed` returns a `[]byte`: it is the caller's to wipe, for
+  example by moving it into a `Zeroizing<Vec<u8>>`. The buffers it decodes in are wiped.
 - **The codec.** Its local variables hold seed bits while a seed is encoded or decoded.
 - **`XKey` construction.** Deriving the public key builds crypto_box's `SecretKey` once from a
   copy of the seed.

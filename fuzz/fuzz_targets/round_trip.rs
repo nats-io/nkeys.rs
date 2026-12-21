@@ -17,7 +17,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use nats_nkeys::{KeyPair, KeyPairType, XKey};
+use nats_nkeys::{CurveAlgorithm, KeyPair, KeyPairType, SigningAlgorithm, XKey};
 
 fuzz_target!(|data: &[u8]| {
     if data.len() < 32 + 24 + 1 {
@@ -35,17 +35,17 @@ fuzz_target!(|data: &[u8]| {
         .clone();
     let msg = &data[57..];
 
-    let kp = KeyPair::new_from_raw(role, raw).unwrap();
+    let kp = KeyPair::from_raw_seed(role, SigningAlgorithm::Ed25519, &raw).unwrap();
     let seed = kp.seed().unwrap();
     let again = KeyPair::from_seed(&seed).unwrap();
     assert_eq!(again.public_key(), kp.public_key());
     let verifier = KeyPair::from_public_key(&kp.public_key()).unwrap();
     let sig = kp.sign(msg).unwrap();
     verifier.verify(msg, &sig).unwrap();
-    assert_eq!(nats_nkeys::decode_seed(&seed).unwrap().1, raw);
+    assert_eq!(nats_nkeys::decode_seed(&seed).unwrap().2, raw);
 
-    let a = XKey::new_from_raw(raw);
-    let b = XKey::new_from_raw(nonce[..].repeat(2)[..32].try_into().unwrap());
+    let a = XKey::from_raw_seed(CurveAlgorithm::X25519, &raw).unwrap();
+    let b = XKey::from_raw_seed(CurveAlgorithm::X25519, &nonce[..].repeat(2)[..32]).unwrap();
     let a_public = XKey::from_public_key(&a.public_key()).unwrap();
     let b_public = XKey::from_public_key(&b.public_key()).unwrap();
     let sealed = a.seal_with_nonce(msg, &b_public, nonce).unwrap();
