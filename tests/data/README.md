@@ -117,9 +117,9 @@ then).
 ## Go nkeys' vectors
 
 `go-vectors.json` holds what Go nkeys computes, written by the generator in `govectors/`, whose
-`go.mod` pins the Go nkeys version, Go nkeys main at commit `86dd2f2`, the v1 API of
+`go.mod` pins the Go nkeys version, Go nkeys main at commit `b36ad38`, with the v1 API of
 [nats-io/nkeys#108](https://github.com/nats-io/nkeys/pull/108), merged but not yet tagged
-(pseudo-version `v0.5.2-0.20261216205001-86dd2f20595f`, which the file records under
+(pseudo-version `v0.5.2-0.20261218160348-b36ad3844727`, which the file records under
 `go_nkeys`), and the Go version, 1.27.0, which Go nkeys needs. Every key and nonce comes from a
 fixed byte stream through Go nkeys' `*WithRand` functions, so the generator writes the same file
 byte for byte:
@@ -187,12 +187,14 @@ only to the v1 signatures: an explicit algorithm to `CreatePairWithRand` (`AlgEd
 `CreateCurveKeysWithRand` (`AlgX25519`) and `Encode` (`AlgEd25519`, or `AlgX25519` for a curve
 key), and the algorithm that `Decode` and `DecodeSeed` now return, which the generator drops
 (every input it decodes is Ed25519 or X25519). The file written again differs from v0.5.1's in
-one line, `go_nkeys`: every key, signature, sealed payload and verdict is the same.
+one line, `go_nkeys`: every key, signature, sealed payload and verdict is the same. It moved on to
+`b36ad38`, which adds [nats-io/nkeys#111](https://github.com/nats-io/nkeys/pull/111), a change
+to the END lines `DecorateBlock` writes in creds files; the file again differs in `go_nkeys` alone.
 
 ## Go nkeys' post-quantum vectors
 
 `go-pq-vectors.json` is a byte-for-byte copy of `testvectors/nkeys_pq_vectors.json` of Go nkeys
-main at commit `86dd2f2`, the v1 API of
+main at commit `b36ad38`, the same file as at `86dd2f2`, the v1 API of
 [nats-io/nkeys#108](https://github.com/nats-io/nkeys/pull/108), merged but not yet tagged, which
 follows v0.5.0, the release of Go nkeys' post-quantum pull request,
 [nats-io/nkeys#101](https://github.com/nats-io/nkeys/pull/101). It is not edited here; a newer
@@ -206,7 +208,7 @@ one (`AlgUnknown` is now 0, Ed25519 1); no test reads `alg_code`.
 | | |
 |---|---|
 | File | `go-pq-vectors.json` |
-| Source | `testvectors/nkeys_pq_vectors.json` of Go nkeys main (nats-io/nkeys commit `86dd2f20595fb1d3c562f88defc4f61b417495b8`, pseudo-version `v0.5.2-0.20261216205001-86dd2f20595f`; no tag) |
+| Source | `testvectors/nkeys_pq_vectors.json` of Go nkeys main (nats-io/nkeys commit `b36ad384472770b6fdb1b560bb48d333ca5462eb`, pseudo-version `v0.5.2-0.20261218160348-b36ad3844727`; no tag) |
 | `version` | 1.0.0 |
 | sha256 | `fd65b41031f72bcb66781c8fbcbc2a410c6e3bf198ef798136177169ea0191aa` |
 | License | Apache License, Version 2.0, Copyright The NATS Authors |

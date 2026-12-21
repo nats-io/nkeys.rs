@@ -731,7 +731,7 @@ cargo +nightly fuzz run decode_public_key   # also decode_seed, creds, open, rou
   around them, which the vectors refuse and the crate reads after trimming, as Go nkeys v0.5.1
   does (`tests/data/deviations.txt`). Without `xkeys` it does not run the curve key pair cases.
 - **Go nkeys' vectors** (`tests/go_vectors.rs`), written by the Go program in `govectors/` with
-  the Go nkeys version its `go.mod` pins, Go nkeys main (`86dd2f2`, the v1 API, not yet tagged),
+  the Go nkeys version its `go.mod` pins, Go nkeys main (`b36ad38`, the v1 API, not yet tagged),
   which writes the same vectors as v0.5.1 but for the version they record: keys, signatures and
   sealed payloads byte for byte; parsing, where Go accepts what the crate refuses in one
   deliberate class only (Ed25519 keys that are not curve points); and malformed curve peers, where
@@ -740,7 +740,7 @@ cargo +nightly fuzz run decode_public_key   # also decode_seed, creds, open, rou
   it with the latest Go nkeys release newer than the pin and fails, with the diff, if anything
   changes, so a maintainer can bump the pin by hand.
 - **Go nkeys' post-quantum vectors** (`tests/pq_vectors.rs` under `pq`, `tests/xkv2.rs` under
-  `xkeys-pq`), from Go nkeys main (`86dd2f2`): every key string, ID and private key, the
+  `xkeys-pq`), from Go nkeys main (`b36ad38`): every key string, ID and private key, the
   deterministic signatures with and without a NATS context, the invalid inputs, the curve keys,
   and the xkv2 and xkv1 decryptions. Unit tests run the HPKE
   key schedule on RFC 9180's vector A.1.1 and on an X-Wing vector from Go's `crypto/hpke` test
