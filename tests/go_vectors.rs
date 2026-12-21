@@ -240,7 +240,9 @@ fn parsing_agrees_with_go_but_for_the_deliberate_classes() {
                 go: go_result(fpk, &["public_key", "key"]),
                 // Go answers the canonical string of the key it decoded: the input without the
                 // whitespace around it.
-                ours: decoded_public.map(|(_, key)| format!("{} {}", input.trim(), hex(&key))),
+                ours: decoded_public
+                    .as_ref()
+                    .map(|(_, _, key)| format!("{} {}", input.trim(), hex(key))),
             },
             Pair {
                 op: "from_public_key role",
@@ -248,7 +250,7 @@ fn parsing_agrees_with_go_but_for_the_deliberate_classes() {
                     .as_bool()
                     .unwrap()
                     .then(|| role_byte(str_of(fpk, "role")).to_string()),
-                ours: decoded_public.map(|(role, _)| role.to_string()),
+                ours: decoded_public.as_ref().map(|(role, _, _)| role.to_string()),
             },
             Pair {
                 op: "decode_seed",
@@ -259,7 +261,7 @@ fn parsing_agrees_with_go_but_for_the_deliberate_classes() {
                         str_of(&case["decode_seed"], "key")
                     )
                 }),
-                ours: decoded_seed.map(|(role, key)| format!("{role} {}", hex(&key))),
+                ours: decoded_seed.map(|(role, _, key)| format!("{role} {}", hex(&key))),
             },
         ];
         // A curve seed gives a key pair only through XKey, under the xkeys feature.
@@ -403,7 +405,7 @@ fn malformed_curve_peers() {
         #[cfg(feature = "xkeys")]
         let ours = nats_nkeys::XKey::from_public_key(peer).is_ok();
         #[cfg(not(feature = "xkeys"))]
-        let ours = nats_nkeys::from_public_key(peer).is_ok_and(|(prefix, _)| prefix == 23 << 3);
+        let ours = nats_nkeys::from_public_key(peer).is_ok_and(|(prefix, _, _)| prefix == 23 << 3);
         match (go_accepts, ours) {
             (true, true) => {}
             (false, false) => refused_by_both += 1,

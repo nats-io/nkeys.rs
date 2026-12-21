@@ -42,7 +42,7 @@ fuzz_target!(|data: &[u8]| {
     let verifier = KeyPair::from_public_key(&kp.public_key()).unwrap();
     let sig = kp.sign(msg).unwrap();
     verifier.verify(msg, &sig).unwrap();
-    assert_eq!(nats_nkeys::decode_seed(&seed).unwrap().1, raw);
+    assert_eq!(nats_nkeys::decode_seed(&seed).unwrap().2, raw);
 
     let a = XKey::from_raw_seed(CurveAlgorithm::X25519, &raw).unwrap();
     let b = XKey::from_raw_seed(CurveAlgorithm::X25519, &nonce[..].repeat(2)[..32]).unwrap();

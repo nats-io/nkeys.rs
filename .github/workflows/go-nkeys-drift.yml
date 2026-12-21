@@ -4,6 +4,12 @@ name: Go nkeys drift
 # throwaway copy of govectors, and run the crate's Go-vector tests against them. The job fails,
 # with the new version and the diff in its summary, if the vectors or any verdict change.
 #
+# The pin may be a pseudo-version above the latest tag (Go nkeys main, untagged), so the job asks
+# for @upgrade: @latest would go down to the latest tag, while @upgrade keeps a higher pin and
+# takes a newer tag, such as v1.0.0, once there is one. A v0.5.x maintenance tag above the pin
+# would count as an upgrade too; the generator, written for the v1 API, would then fail to
+# compile, which is the signal to look: a loud failure, not a silent miss.
+#
 # It reads only: it opens no pull request, makes no commit and holds no write token, and the
 # checkout keeps no credentials while fetched code runs. When it fails, a maintainer bumps the
 # pin in govectors/go.mod, regenerates tests/data/go-vectors.json and commits by hand.
@@ -37,7 +43,7 @@ jobs:
           cp -R govectors "$tree/govectors"
           cp -R tests/data/ed25519 "$tree/tests/data/ed25519"
           cd "$tree/govectors"
-          go get github.com/nats-io/nkeys@latest 2> "$RUNNER_TEMP/generator.log"
+          go get github.com/nats-io/nkeys@upgrade 2> "$RUNNER_TEMP/generator.log"
           go mod tidy 2>> "$RUNNER_TEMP/generator.log"
           echo "version=$(go list -m -f '{{.Version}}' github.com/nats-io/nkeys)" >> "$GITHUB_OUTPUT"
           go run . > "$RUNNER_TEMP/go-vectors.json" 2>> "$RUNNER_TEMP/generator.log"
@@ -57,7 +63,8 @@ jobs:
           REGENERATE: ${{ steps.regenerate.outcome }}
           TESTS: ${{ steps.tests.outcome }}
         run: |
-          pinned=$(sed -n 's/^require github.com\/nats-io\/nkeys \(.*\)$/\1/p' govectors/go.mod)
+          # The requirement, on a `require` line of its own or inside a `require ( … )` block.
+          pinned=$(sed -nE 's/^[[:space:]]*(require[[:space:]]+)?github\.com\/nats-io\/nkeys[[:space:]]+([^[:space:]]+).*$/\2/p' govectors/go.mod)
           {
             echo "## Go nkeys drift"
             echo

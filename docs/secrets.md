@@ -13,6 +13,9 @@ These copies are not wiped:
   caller's, to hold in a `Zeroizing` buffer and wipe. The key keeps the copies the README's
   "Secrets" section lists, each wiped: one copy of the seed, or two for an Ed25519 key pair with
   `aws-lc` or `fips` (the crate's own and AWS-LC's).
+- **`decode_seed`.** The module-level `decode_seed` returns the seed in a plain `Vec<u8>`, not
+  wiped when dropped, as Go's `DecodeSeed` returns a `[]byte`: it is the caller's to wipe, for
+  example by moving it into a `Zeroizing<Vec<u8>>`. The buffers it decodes in are wiped.
 - **The codec.** Its local variables hold seed bits while a seed is encoded or decoded.
 - **`XKey` construction.** Deriving the public key builds crypto_box's `SecretKey` once from a
   copy of the seed.

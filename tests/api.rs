@@ -17,7 +17,7 @@
 use curve25519_dalek::scalar::{Scalar, clamp_integer};
 use nats_nkeys::error::ErrorKind;
 use nats_nkeys::{
-    KeyPair, KeyPairType, SigningAlgorithm, check_public_key, decode_seed, ed25519,
+    Algorithm, KeyPair, KeyPairType, SigningAlgorithm, check_public_key, decode_seed, ed25519,
     from_public_key, is_valid_public_account_key, is_valid_public_cluster_key,
     is_valid_public_curve_key, is_valid_public_key, is_valid_public_operator_key,
     is_valid_public_server_key, is_valid_public_user_key,
@@ -60,9 +60,12 @@ fn rfc8032_test_1_round_trip() {
     assert_eq!(hex(&kp.sign(b"").unwrap()), RFC8032_SIG_EMPTY);
     assert_eq!(
         from_public_key(USER_PUBLIC).unwrap(),
-        (20 << 3, RFC8032_PUBLIC)
+        (20 << 3, Algorithm::Ed25519, RFC8032_PUBLIC.to_vec())
     );
-    assert_eq!(decode_seed(USER_SEED).unwrap(), (20 << 3, RFC8032_SEED));
+    assert_eq!(
+        decode_seed(USER_SEED).unwrap(),
+        (20 << 3, Algorithm::Ed25519, RFC8032_SEED.to_vec())
+    );
     let again = KeyPair::from_seed(USER_SEED).unwrap();
     assert_eq!(again.public_key(), USER_PUBLIC);
     assert_eq!(again.key_pair_type(), KeyPairType::User);
@@ -85,7 +88,10 @@ fn every_role_round_trips() {
         let from_public = KeyPair::from_public_key(&public).unwrap();
         assert_eq!(from_public.key_pair_type(), role);
         assert_eq!(from_public.public_key(), public);
-        assert_eq!(decode_seed(&seed).unwrap(), (byte, [42; 32]));
+        assert_eq!(
+            decode_seed(&seed).unwrap(),
+            (byte, Algorithm::Ed25519, vec![42; 32])
+        );
         assert_eq!(from_public_key(&public).unwrap().0, byte);
         let sig = kp.sign(b"payload").unwrap();
         from_public.verify(b"payload", &sig).unwrap();
@@ -168,7 +174,10 @@ fn ed25519_constructors_make_ed25519_keys() {
     let a = KeyPair::from_raw_seed(KeyPairType::User, SigningAlgorithm::Ed25519, &[9; 32]).unwrap();
     let b = ed25519::KeyPair::from_raw_seed(KeyPairType::User, &[9; 32]).unwrap();
     assert_eq!(&*a.seed().unwrap(), &*b.seed().unwrap());
-    assert_eq!(decode_seed(&a.seed().unwrap()).unwrap(), (20 << 3, [9; 32]));
+    assert_eq!(
+        decode_seed(&a.seed().unwrap()).unwrap(),
+        (20 << 3, Algorithm::Ed25519, vec![9; 32])
+    );
 }
 
 /// A key's algorithm passes on to the keys it issues, as Go's guide has it,
@@ -275,8 +284,8 @@ fn key_pair_type_from_str_and_byte() {
 #[test]
 fn module_level_from_public_key_takes_curve_keys_unchecked() {
     // RFC 7748 Alice's public key.
-    let (role, key) = from_public_key(CURVE_PUBLIC).unwrap();
-    assert_eq!(role, 23 << 3);
+    let (role, alg, key) = from_public_key(CURVE_PUBLIC).unwrap();
+    assert_eq!((role, alg), (23 << 3, Algorithm::X25519));
     assert_eq!(
         hex(&key),
         "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
@@ -313,7 +322,10 @@ fn whitespace_around_a_key_is_ignored() {
             ed25519::KeyPair::from_seed(&seed).unwrap().public_key(),
             USER_PUBLIC
         );
-        assert_eq!(decode_seed(&seed).unwrap(), (20 << 3, RFC8032_SEED));
+        assert_eq!(
+            decode_seed(&seed).unwrap(),
+            (20 << 3, Algorithm::Ed25519, RFC8032_SEED.to_vec())
+        );
 
         let public = format!("{before}{USER_PUBLIC}{after}");
         assert_eq!(
@@ -326,7 +338,10 @@ fn whitespace_around_a_key_is_ignored() {
                 .public_key(),
             USER_PUBLIC
         );
-        assert_eq!(from_public_key(&public).unwrap(), (20 << 3, RFC8032_PUBLIC));
+        assert_eq!(
+            from_public_key(&public).unwrap(),
+            (20 << 3, Algorithm::Ed25519, RFC8032_PUBLIC.to_vec())
+        );
         // The checks are Go's IsValidPublic*Key, which trim nothing.
         assert!(!is_valid_public_key(&public));
         assert!(!is_valid_public_user_key(&public));

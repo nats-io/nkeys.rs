@@ -108,11 +108,12 @@ Every build recognizes the post-quantum strings of Go nkeys v0.5.1 (`SUPQ2…` s
 public keys, `XPQW…` curve keys), with or without `pq`: `is_post_quantum_key` tells them apart,
 `parse_key_file` finds them, and `parse_decorated_jwt` never returns a post-quantum seed or
 private key as a JWT. `algorithm` and `prefix` read the `Algorithm` and prefix byte of any key
-string from its header, as Go's `Algorithm` and `Prefix` do. A build without `pq` refuses a valid
-ML-DSA key in `KeyPair::from_seed` and `KeyPair::from_public_key` (and one without `xkeys-pq` an
-X-Wing key in `XKey::from_seed` and `XKey::from_public_key`) with
-`ErrorKind::PostQuantumNotEnabled`, whose message names the feature, rather than as a malformed
-key.
+string from its header, as Go's `Algorithm` and `Prefix` do, and the module-level `decode_seed`
+and `from_public_key` decode a seed or full public key of any algorithm, as Go's `DecodeSeed` and
+`FromPublicKey` do. A build without `pq` refuses a valid ML-DSA key in `KeyPair::from_seed` and
+`KeyPair::from_public_key` (and one without `xkeys-pq` an X-Wing key in `XKey::from_seed` and
+`XKey::from_public_key`) with `ErrorKind::PostQuantumNotEnabled`, whose message names the
+feature, rather than as a malformed key.
 
 ## Strict parsing
 
@@ -165,6 +166,8 @@ which both crates parse: `nkeys::KeyPair::from_seed(&key_pair.seed()?)`.
 | `KeyPair::new_from_raw(KeyPairType::Curve, …)` gave an Ed25519 key with an `X` prefix | refused with `InvalidAlgorithm` |
 | `KeyPair::from_seed("SX…")` gave a wrong Ed25519 key | refused: curve keys are `XKey`s |
 | `KeyPair::from_public_key("X…")` read an X25519 key as Ed25519 | refused |
+| `from_public_key(s) -> Result<(u8, [u8; 32])>` | `-> Result<(u8, Algorithm, Vec<u8>)>`, a key of any algorithm, as Go nkeys main's `FromPublicKey`: `let (prefix, alg, key) = from_public_key(s)?` |
+| `decode_seed(s) -> Result<(u8, [u8; 32])>` | `-> Result<(u8, Algorithm, Vec<u8>)>`, a seed of any algorithm, as Go nkeys main's `DecodeSeed`: `let (prefix, alg, seed) = decode_seed(s)?` |
 | unknown prefixes loaded as `Operator`; unknown names parsed as `Module` | refused with `InvalidPrefix` |
 | `impl From<u8> for KeyPairType` | `impl TryFrom<u8>` |
 | `KeyPairType::{Module, Service}`, `new_module`, `new_service`, prefixes `M` and `V` | removed; no NATS server or official library accepts them |
@@ -290,11 +293,12 @@ X25519 and, with `xkeys-pq`, X-Wing (one type for both, as Go has one curve key 
 `#[non_exhaustive]`, and outside the concrete modules seeds, public keys and signatures cross the
 API as strings, slices and `Vec<u8>`, so other algorithms can be added in a minor release:
 `KeyPair::from_raw_seed` and `XKey::from_raw_seed` take any `&S` where `S: AsRef<[u8]>`, and check
-the length for the algorithm at run time. Two exceptions, kept from the `nkeys` crate, are for
-32-byte keys: the module-level `from_public_key` and `decode_seed` return `(u8, [u8; 32])` (and
-refuse post-quantum strings). Other sizes get functions of their own. The concrete
-`ed25519::KeyPair::from_raw_seed` takes a `&[u8; 32]`, as its type names the algorithm, and for
-X25519 `XKey`s `seal_with_nonce` takes 24-byte nonces.
+the length for the algorithm at run time, and the module-level `from_public_key` and `decode_seed`
+return the prefix byte, the `Algorithm` and a `Vec<u8>` for a key or seed of any algorithm, as Go
+nkeys main's `FromPublicKey` and `DecodeSeed` return the algorithm. Two functions keep a fixed
+size, where the type or the method names the algorithm: the concrete
+`ed25519::KeyPair::from_raw_seed` takes a `&[u8; 32]`, and an X25519 `XKey`'s `seal_with_nonce`
+takes a 24-byte nonce.
 
 ## Post-quantum keys: the `pq` feature
 
@@ -353,7 +357,9 @@ key, ID, signature and context vector of Go's `testvectors/nkeys_pq_vectors.json
   keys.
 - `decode_key` decodes any key string, classical or post-quantum, to its kind, role, algorithm
   and payload, without checking the key material; `encode_seed` and `encode_public_key` build
-  strings from raw bytes.
+  strings from raw bytes. The module-level `from_public_key` and `decode_seed`, Go nkeys main's
+  `FromPublicKey` and `DecodeSeed`, return the prefix byte, the `Algorithm` and the bytes of a
+  full public key (key material checked) or a seed of any algorithm.
 - Parsing is as strict as for Ed25519 keys. Any ML-DSA public key of the right length is valid
   (FIPS 204 has no invalid encoding); an X-Wing curve key's ML-KEM-768 part must pass the modulus
   check, as Go requires.
@@ -366,8 +372,9 @@ With `pq` on, these accept post-quantum strings, as their Go counterparts in Go 
 `KeyPair::from_seed`, `KeyPair::from_public_key`, `check_public_key`, `is_valid_public_key`, the
 `is_valid_public_*_key` functions (`is_valid_public_curve_key` then accepts X-Wing curve keys,
 even without `xkeys-pq`), `parse_decorated_nkey` and `parse_decorated_user_nkey`. `xkeys-pq` does
-the same for `XKey::from_seed` and `XKey::from_public_key`. `public_key()` and `seed()` then return
-up to 4,156 characters.
+the same for `XKey::from_seed` and `XKey::from_public_key`. `public_key()` and `seed()` then
+return up to 4,156 characters. The module-level `decode_seed` and `from_public_key` take
+post-quantum seeds and keys in every build, whatever the features.
 
 Because Cargo unifies features, `default-features = false` gives the Ed25519-only build only if no
 crate in the tree leaves the default features on; one that does widens these for all code in the
@@ -606,7 +613,8 @@ Secrets are wiped when dropped:
 
 `seed()` and `XKey::private_key()` return a `SecretString`, wiped on drop and redacted by
 `Debug`. Seeds are decoded and encoded in buffers that are wiped. `decode_seed` returns the raw
-seed by value, unwiped, for compatibility; prefer `KeyPair::from_seed` or `XKey::from_seed`.
+seed in a plain `Vec<u8>`, unwiped, as Go's `DecodeSeed` returns a `[]byte`; prefer
+`KeyPair::from_seed` or `XKey::from_seed`.
 
 Wiping on drop shortens how long a secret stays in memory; it does not guarantee that no copy
 remains. Moves, arguments passed by value, local variables in the codec and the libraries'
@@ -723,16 +731,18 @@ cargo +nightly fuzz run decode_public_key   # also decode_seed, creds, open, rou
   around them, which the vectors refuse and the crate reads after trimming, as Go nkeys v0.5.1
   does (`tests/data/deviations.txt`). Without `xkeys` it does not run the curve key pair cases.
 - **Go nkeys' vectors** (`tests/go_vectors.rs`), written by the Go program in `govectors/` with
-  the Go nkeys version its `go.mod` pins, v0.5.1: keys, signatures and sealed payloads byte for
-  byte; parsing, where Go accepts what the crate refuses in one deliberate class only (Ed25519
-  keys that are not curve points); and malformed curve peers, where Go's xkv1 `Seal` and `Open`
-  also drop CR and LF inside a peer string. Both refuse the 14 low-order peers. CI writes the file
-  again and fails if it differs; a weekly read-only job writes it with the latest Go nkeys release
-  and fails, with the diff, if anything changes, so a maintainer can bump the pin by hand.
+  the Go nkeys version its `go.mod` pins, Go nkeys main (`86dd2f2`, the v1 API, not yet tagged),
+  which writes the same vectors as v0.5.1 but for the version they record: keys, signatures and
+  sealed payloads byte for byte; parsing, where Go accepts what the crate refuses in one
+  deliberate class only (Ed25519 keys that are not curve points); and malformed curve peers, where
+  Go's xkv1 `Seal` and `Open` also drop CR and LF inside a peer string. Both refuse the 14
+  low-order peers. CI writes the file again and fails if it differs; a weekly read-only job writes
+  it with the latest Go nkeys release newer than the pin and fails, with the diff, if anything
+  changes, so a maintainer can bump the pin by hand.
 - **Go nkeys' post-quantum vectors** (`tests/pq_vectors.rs` under `pq`, `tests/xkv2.rs` under
-  `xkeys-pq`), from v0.5.1: every
-  key string, ID and private key, the deterministic signatures with and without a NATS context,
-  the invalid inputs, the curve keys, and the xkv2 and xkv1 decryptions. Unit tests run the HPKE
+  `xkeys-pq`), from Go nkeys main (`86dd2f2`): every key string, ID and private key, the
+  deterministic signatures with and without a NATS context, the invalid inputs, the curve keys,
+  and the xkv2 and xkv1 decryptions. Unit tests run the HPKE
   key schedule on RFC 9180's vector A.1.1 and on an X-Wing vector from Go's `crypto/hpke` test
   data, which also checks x-wing.
 - **The `nkeys` crate** 0.4.5 (`tests/differential.rs`), as a dev-dependency: the same seeds,

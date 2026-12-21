@@ -94,8 +94,8 @@ fn curve_seed_to_from_seed() {
         says,
     );
     // The module-level decoder takes every role, curve included.
-    let (role, _) = decode_seed(CURVE_SEED).unwrap();
-    assert_eq!(role, 23 << 3);
+    let (role, alg, _) = decode_seed(CURVE_SEED).unwrap();
+    assert_eq!((role, alg), (23 << 3, Algorithm::X25519));
 }
 
 const SIGNING: [SigningAlgorithm; 4] = [
@@ -324,8 +324,8 @@ fn curve_key_to_key_pair_from_public_key() {
         "use XKey::from_public_key with the xkeys feature",
     );
     // The module-level decoder accepts it, as Go does.
-    let (role, _) = from_public_key(CURVE_PUBLIC).unwrap();
-    assert_eq!(role, 23 << 3);
+    let (role, alg, _) = from_public_key(CURVE_PUBLIC).unwrap();
+    assert_eq!((role, alg), (23 << 3, Algorithm::X25519));
 }
 
 #[test]
@@ -404,7 +404,12 @@ fn wrong_length() {
             ErrorKind::InvalidKeyLength,
             says,
         );
-        let expected = format!("expected a 58-byte seed, got {} bytes", seed.trim().len());
+        // The message names both seed lengths, and counts characters.
+        let expected = format!(
+            "not the length of a seed (58 characters, or 61 with `PQ` after the role letter), got \
+             {} characters;",
+            seed.trim().len()
+        );
         assert!(err.to_string().contains(&expected), "{err}");
         refused(decode_seed(&seed), &seed, ErrorKind::InvalidKeyLength, says);
     }
@@ -414,7 +419,7 @@ fn wrong_length() {
         USER_PUBLIC[..55].to_owned(),
         // A seed is two characters longer than a public key.
         USER_SEED.to_owned(),
-        // 56 characters, 57 bytes: the length is counted in bytes.
+        // 56 characters, 57 bytes: the length is counted in bytes, and the message says both.
         format!("{}\u{e9}", &USER_PUBLIC[..55]),
     ] {
         let err = refused(
@@ -423,10 +428,14 @@ fn wrong_length() {
             ErrorKind::InvalidKeyLength,
             says,
         );
-        let expected = format!(
-            "expected a 56-byte public key, got {} bytes",
-            public.trim().len()
-        );
+        let trimmed = public.trim();
+        let (chars, bytes) = (trimmed.chars().count(), trimmed.len());
+        let got = if chars == bytes {
+            format!("{chars} characters;")
+        } else {
+            format!("{chars} characters ({bytes} bytes);")
+        };
+        let expected = format!("not the length of a public key, got {got}");
         assert!(err.to_string().contains(&expected), "{err}");
         refused(
             from_public_key(&public),
@@ -572,8 +581,8 @@ fn small_order_or_not_a_point() {
     // Neither rule applies to a curve key: the all-zero X25519 key decodes, as in Go. (`seal` and
     // `open` refuse it as a peer, since its X25519 shared secret is all zeros; tests/xkeys.rs.)
     let zero_curve = "XAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPQN";
-    let (role, key) = from_public_key(zero_curve).expect("curve keys are not checked for order");
-    assert_eq!((role, key), (23 << 3, [0; 32]));
+    let decoded = from_public_key(zero_curve).expect("curve keys are not checked for order");
+    assert_eq!(decoded, (23 << 3, Algorithm::X25519, vec![0; 32]));
 }
 
 #[test]

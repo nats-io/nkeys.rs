@@ -109,7 +109,7 @@ impl KeyPair {
         let source = crate::trim_key(source);
         let mut raw = Zeroizing::new([0u8; codec::RAW_SEED_LEN]);
         let kp_type = codec::decode_ed25519_seed(source.as_bytes(), &mut raw)
-            .map_err(|e| crate::seed_error(e, source.len()))?;
+            .map_err(|e| crate::seed_error(e, source.as_bytes()))?;
         Self::from_checked_seed(kp_type, seed_part(&raw))
     }
 
@@ -124,7 +124,7 @@ impl KeyPair {
         let source = crate::trim_key(source);
         let mut key = [0u8; 32];
         let kp_type = codec::decode_ed25519_public_key(source.as_bytes(), &mut key)
-            .map_err(|e| crate::public_key_error(e, source.len()))?;
+            .map_err(|e| crate::public_key_error(e, source.as_bytes()))?;
         let public_key = parse_verifying_key(&key)?;
         Ok(KeyPair {
             kp_type,

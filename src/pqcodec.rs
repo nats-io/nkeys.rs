@@ -585,6 +585,49 @@ pub(crate) fn decode(input: &[u8]) -> core::result::Result<DecodedKey, PqError> 
     })
 }
 
+/// The noun of a kind of key string, as the crate's refusals spell it: the one table of them.
+pub(crate) fn kind_noun(kind: KeyKind) -> &'static str {
+    match kind {
+        KeyKind::Seed => "seed",
+        KeyKind::PublicKey => "public key",
+        KeyKind::Id => "key ID",
+        KeyKind::PrivateKey => "private key",
+    }
+}
+
+/// The refusal, with `IncorrectKeyType`, of a decoded key string of another kind than the one
+/// wanted, such as "expected a public key, got a post-quantum key ID, which names a key but cannot
+/// verify". Every such refusal in the crate is built here, so each case has one message.
+pub(crate) fn wrong_kind(want: KeyKind, got: &DecodedKey) -> Error {
+    err!(
+        IncorrectKeyType,
+        "expected a {}, got a {}{}{}",
+        kind_noun(want),
+        if got.alg.is_post_quantum() {
+            "post-quantum "
+        } else {
+            ""
+        },
+        kind_noun(got.kind),
+        if got.kind == KeyKind::Id && want == KeyKind::PublicKey {
+            ", which names a key but cannot verify"
+        } else {
+            ""
+        }
+    )
+}
+
+/// Decodes a canonical key string (nothing trimmed) with [`decode`] and requires the given kind,
+/// else [`wrong_kind`].
+pub(crate) fn decode_kind(source: &str, want: KeyKind) -> Result<DecodedKey> {
+    let decoded = decode(source.as_bytes()).map_err(|e| e.to_error())?;
+    if decoded.kind == want {
+        Ok(decoded)
+    } else {
+        Err(wrong_kind(want, &decoded))
+    }
+}
+
 /// The prefix byte and algorithm of any key string, as Go nkeys' `Prefix` and `Algorithm` give
 /// them: the role's prefix byte for a public key or ID, [`codec::PREFIX_BYTE_SEED`] for a seed
 /// and [`codec::PREFIX_BYTE_PRIVATE`] for a private key. `None` where Go gives

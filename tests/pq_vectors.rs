@@ -12,7 +12,7 @@
 // limitations under the License.
 
 //! The crate against Go nkeys' post-quantum test vectors, `tests/data/go-pq-vectors.json`
-//! (`testvectors/nkeys_pq_vectors.json` of Go nkeys v0.5.1): key strings of every algorithm,
+//! (`testvectors/nkeys_pq_vectors.json` of Go nkeys main): key strings of every algorithm,
 //! IDs, private keys, deterministic signatures with and without a context, and the invalid
 //! inputs. `tests/xkv2.rs` runs the file's two-party xkv2 and xkv1 decryptions.
 
@@ -33,7 +33,7 @@ use sha2::{Digest, Sha256};
 const GO_PQ_VECTORS: &str = include_str!("data/go-pq-vectors.json");
 /// The sha256 of the vendored file, as `tests/data/README.md` records it.
 const GO_PQ_VECTORS_SHA256: &str =
-    "4c6b2619d9b4981776a23177732707e8b99470af8aa188604b977be5c54bfa32";
+    "fd65b41031f72bcb66781c8fbcbc2a410c6e3bf198ef798136177169ea0191aa";
 
 fn vectors() -> Value {
     serde_json::from_str(GO_PQ_VECTORS).expect("the vendored vectors are JSON")

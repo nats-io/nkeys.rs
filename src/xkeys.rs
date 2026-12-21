@@ -189,7 +189,7 @@ impl XKey {
         let source = crate::trim_key(source);
         #[cfg(feature = "xkeys-pq")]
         if pqcodec::looks_like_pq_public_key_or_id(source) {
-            let decoded = crate::mldsa::decode_kind(source, KeyKind::PublicKey)?;
+            let decoded = pqcodec::decode_kind(source, KeyKind::PublicKey)?;
             check_xwing(decoded.alg)?;
             let key = XWingKey::from_public_bytes(&decoded.payload)?;
             return Ok(XKey {
@@ -202,7 +202,7 @@ impl XKey {
         }
         let mut key = [0u8; 32];
         codec::decode_curve_public_key(source.as_bytes(), &mut key)
-            .map_err(|e| crate::public_key_error(e, source.len()))?;
+            .map_err(|e| crate::public_key_error(e, source.as_bytes()))?;
         Ok(XKey {
             inner: Inner::X25519 {
                 public: PublicKey::from(key),
@@ -225,7 +225,7 @@ impl XKey {
         let source = crate::trim_key(source);
         #[cfg(feature = "xkeys-pq")]
         if pqcodec::looks_like_pq_seed(source) {
-            let decoded = crate::mldsa::decode_kind(source, KeyKind::Seed)?;
+            let decoded = pqcodec::decode_kind(source, KeyKind::Seed)?;
             check_xwing(decoded.alg)?;
             let mut master = Zeroizing::new([0u8; 32]);
             master.copy_from_slice(&decoded.payload);
@@ -237,7 +237,7 @@ impl XKey {
         }
         let mut raw = Zeroizing::new([0u8; codec::RAW_SEED_LEN]);
         codec::decode_curve_seed(source.as_bytes(), &mut raw)
-            .map_err(|e| crate::seed_error(e, source.len()))?;
+            .map_err(|e| crate::seed_error(e, source.as_bytes()))?;
         let mut seed = Zeroizing::new([0u8; 32]);
         seed.copy_from_slice(&raw[2..34]);
         Ok(Self::from_checked_seed(seed))

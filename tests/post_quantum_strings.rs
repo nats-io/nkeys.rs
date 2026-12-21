@@ -20,7 +20,7 @@
 //! the `<Role>PQ<Param>` headers), checked against one of Go's vector seeds.
 
 use nats_nkeys::error::ErrorKind;
-use nats_nkeys::{KeyPair, is_post_quantum_key, parse_decorated_nkey, parse_key_file};
+use nats_nkeys::{Algorithm, KeyPair, is_post_quantum_key, parse_decorated_nkey, parse_key_file};
 
 const USER: u8 = 20 << 3;
 const CURVE: u8 = 23 << 3;
@@ -193,49 +193,167 @@ fn key_pairs_take_or_refuse_post_quantum_strings_by_name() {
     }
     let e = KeyPair::from_seed(&s.xwing_seed).unwrap_err();
     assert_eq!(e.kind(), ErrorKind::IncorrectKeyType, "{e}");
-
-    // The module-level decoders give 32-byte keys only, in every build.
-    assert_eq!(
-        nats_nkeys::from_public_key(&s.mldsa_public)
-            .unwrap_err()
-            .kind(),
-        ErrorKind::InvalidAlgorithm
-    );
-    assert_eq!(
-        nats_nkeys::decode_seed(&s.mldsa_seed).unwrap_err().kind(),
-        ErrorKind::InvalidAlgorithm
-    );
 }
 
-/// Go nkeys v0.5.1's classical-only `Decode` and `DecodeSeed` refuse every post-quantum string
-/// with `ErrInvalidAlgorithm`. Their counterparts here, the module-level `from_public_key` and
-/// `decode_seed`, which give 32-byte keys only, refuse every one too, whatever its kind and
-/// algorithm, with `InvalidAlgorithm`, in every build. The typed checks, which take full
-/// post-quantum public keys under `pq`, say why they cannot here: `PostQuantumNotEnabled` for a
-/// full public key without `pq`, `IncorrectKeyType` for another kind.
+/// The module-level `decode_seed` is Go nkeys main's `DecodeSeed`: it returns the prefix byte,
+/// the algorithm and the seed of every algorithm, in every build, since it decodes and makes no
+/// key. Whitespace around the seed is ignored. Any other kind of post-quantum string is refused.
 #[test]
-fn the_classical_only_decoders_refuse_every_post_quantum_string() {
+fn decode_seed_takes_every_algorithm_in_every_build() {
     let s = strings();
-    let want = ErrorKind::InvalidAlgorithm;
+    let raw: Vec<u8> = (0x20..0x40).collect();
+    for (seed, want) in [
+        (&s.mldsa_seed, (USER, Algorithm::MlDsa44)),
+        (&s.xwing_seed, (CURVE, Algorithm::XWingMlDsa44)),
+    ] {
+        for source in [seed.clone(), format!(" {seed}\r\n")] {
+            let (prefix, alg, got) = nats_nkeys::decode_seed(&source).unwrap();
+            assert_eq!((prefix, alg), want, "{source:?}");
+            assert_eq!(got, raw);
+        }
+    }
+    // Another kind of post-quantum string is refused as `from_public_key` refuses a seed.
+    for (what, source, kind) in [
+        ("ML-DSA public key", &s.mldsa_public, "public key"),
+        ("ML-DSA ID", &s.mldsa_id, "key ID"),
+        ("ML-DSA private key", &s.mldsa_private, "private key"),
+        ("X-Wing public key", &s.xwing_public, "public key"),
+        ("X-Wing ID", &s.xwing_id, "key ID"),
+    ] {
+        let e = nats_nkeys::decode_seed(source).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::IncorrectKeyType, "{what}: {e}");
+        let says = format!("expected a seed, got a post-quantum {kind}");
+        assert!(e.to_string().ends_with(&says), "{what}: {e}");
+    }
+    // A corrupted one gets the post-quantum decoder's own error: a changed character in the
+    // payload, a checksum mismatch.
+    let mut bad_crc = s.mldsa_id.clone().into_bytes();
+    bad_crc[20] = if bad_crc[20] == b'A' { b'B' } else { b'A' };
+    let bad_crc = String::from_utf8(bad_crc).unwrap();
+    assert_eq!(
+        nats_nkeys::decode_seed(&bad_crc).unwrap_err().kind(),
+        ErrorKind::ChecksumFailure
+    );
+    // A role and an algorithm that do not go together, as Go's DecodeSeed refuses them.
+    let raw32: [u8; 32] = raw.clone().try_into().unwrap();
     for (what, source) in [
-        ("ML-DSA seed", &s.mldsa_seed),
-        ("ML-DSA public key", &s.mldsa_public),
+        ("ML-DSA curve seed", seed(CURVE, ML_DSA_44, &raw32)),
+        ("X-Wing user seed", seed(USER, X_WING, &raw32)),
+    ] {
+        let e = nats_nkeys::decode_seed(&source).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidAlgorithm, "{what}: {e}");
+    }
+    // An unknown parameter, and a reserved bit set in the header's fourth byte (`95 1f 0d 01`),
+    // are headers the format does not define.
+    let reserved_bit = frame(&[0x95, 0x1F, 0x0D, 0x01], &raw32);
+    assert!(reserved_bit.starts_with("SUPQ2"), "{reserved_bit}");
+    for (what, source) in [
+        ("unknown parameter", seed(USER, 0, &raw32)),
+        ("reserved bit, fourth byte", reserved_bit),
+    ] {
+        let e = nats_nkeys::decode_seed(&source).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidPrefix, "{what}: {e}");
+    }
+    // A reserved bit set in the third byte (`95 1f 10 00`) turns `PQ` into `PR`: not a
+    // post-quantum seed, and 61 characters is not the length of a classical one.
+    let third_byte = frame(&[0x95, 0x1F, 0x10, 0x00], &raw32);
+    assert!(third_byte.starts_with("SUPR"), "{third_byte}");
+    let e = nats_nkeys::decode_seed(&third_byte).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::InvalidKeyLength, "{e}");
+}
+
+/// The module-level `from_public_key` is Go nkeys main's `FromPublicKey`: it returns the prefix
+/// byte, the algorithm and the key bytes of a full public key of any algorithm whose key material
+/// parses, in every build, whatever the features, since it decodes and makes no key (the key
+/// material check is compiled into every build). An ID, a private key or a seed is refused with
+/// `IncorrectKeyType`. `KeyPair::from_public_key` and `XKey::from_public_key` still refuse a key
+/// the build cannot use.
+#[test]
+fn from_public_key_takes_post_quantum_keys_in_every_build() {
+    let s = strings();
+    for source in [s.mldsa_public.clone(), format!(" {}\n", s.mldsa_public)] {
+        assert_eq!(
+            nats_nkeys::from_public_key(&source).unwrap(),
+            (USER, Algorithm::MlDsa44, vec![7; 1312])
+        );
+    }
+    assert_eq!(
+        nats_nkeys::from_public_key(&s.xwing_public).unwrap(),
+        (CURVE, Algorithm::XWingMlDsa44, vec![0; 1216 + 1312])
+    );
+    // The key pair constructor answers whether this build can use the key.
+    assert_eq!(
+        KeyPair::from_public_key(&s.mldsa_public).is_ok(),
+        cfg!(feature = "pq")
+    );
+    // A post-quantum ID where a public key is wanted gets one message, whatever the function and
+    // the build.
+    for id in [&s.mldsa_id, &s.xwing_id] {
+        #[cfg(feature = "xkeys")]
+        let curve = Some(nats_nkeys::XKey::from_public_key(id).unwrap_err());
+        #[cfg(not(feature = "xkeys"))]
+        let curve = None;
+        let refusals = [
+            nats_nkeys::from_public_key(id).unwrap_err(),
+            KeyPair::from_public_key(id).unwrap_err(),
+            nats_nkeys::check_public_key(id, nats_nkeys::KeyPairType::User).unwrap_err(),
+        ];
+        for e in refusals.into_iter().chain(curve) {
+            assert_eq!(e.kind(), ErrorKind::IncorrectKeyType, "{e}");
+            assert!(
+                e.to_string().ends_with(
+                    "expected a public key, got a post-quantum key ID, which names a key but \
+                     cannot verify"
+                ),
+                "{e}"
+            );
+        }
+    }
+    // Not a public key: Go's ErrKeyIDNotPublicKey for an ID, ErrInvalidPublicKey for the rest.
+    for (what, source) in [
         ("ML-DSA ID", &s.mldsa_id),
         ("ML-DSA private key", &s.mldsa_private),
-        ("X-Wing seed", &s.xwing_seed),
-        ("X-Wing public key", &s.xwing_public),
         ("X-Wing ID", &s.xwing_id),
+        ("ML-DSA seed", &s.mldsa_seed),
+        ("X-Wing seed", &s.xwing_seed),
     ] {
-        assert!(is_post_quantum_key(source), "{what}");
-        let public = nats_nkeys::from_public_key(source).unwrap_err();
-        assert_eq!(public.kind(), want, "from_public_key, {what}: {public}");
-        let seed = nats_nkeys::decode_seed(source).unwrap_err();
-        assert_eq!(seed.kind(), want, "decode_seed, {what}: {seed}");
-        // Whitespace around the string changes nothing.
-        let padded = format!(" {source}\n");
-        let public = nats_nkeys::from_public_key(&padded).unwrap_err();
-        assert_eq!(public.kind(), want, "from_public_key, padded {what}");
+        let e = nats_nkeys::from_public_key(source).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::IncorrectKeyType, "{what}: {e}");
     }
+    // Wrong in every build: an X-Wing key whose ML-KEM-768 part fails the modulus check (Go's
+    // crypto/hpke refuses it), a payload of another algorithm's length, and a role and algorithm
+    // that do not go together.
+    let mut bad_mlkem = vec![0; 1216 + 1312];
+    bad_mlkem[..3].copy_from_slice(&[0xFF, 0xFF, 0xFF]);
+    let bad_mlkem = key(CURVE, X_WING, false, &bad_mlkem);
+    assert_eq!(
+        nats_nkeys::from_public_key(&bad_mlkem).unwrap_err().kind(),
+        ErrorKind::VerifyError
+    );
+    const ML_DSA_65: u8 = 27;
+    let short = key(USER, ML_DSA_65, false, &[7; 1312]);
+    assert_eq!(
+        nats_nkeys::from_public_key(&short).unwrap_err().kind(),
+        ErrorKind::InvalidKeyLength
+    );
+    for (what, source) in [
+        ("ML-DSA curve key", key(CURVE, ML_DSA_44, false, &[7; 1312])),
+        (
+            "X-Wing user key",
+            key(USER, X_WING, false, &[0; 1216 + 1312]),
+        ),
+    ] {
+        let e = nats_nkeys::from_public_key(&source).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidAlgorithm, "{what}: {e}");
+    }
+}
+
+/// The typed checks, which take full post-quantum public keys under `pq`, say why they cannot
+/// here: `PostQuantumNotEnabled` for a full public key without `pq`, `IncorrectKeyType` for
+/// another kind.
+#[test]
+fn the_checks_take_or_refuse_post_quantum_strings_by_name() {
+    let s = strings();
     for (role, source) in [
         (nats_nkeys::KeyPairType::User, &s.mldsa_public),
         (nats_nkeys::KeyPairType::Curve, &s.xwing_public),
@@ -310,7 +428,7 @@ fn curve_keys_take_or_refuse_x_wing_strings_by_name() {
 /// same strings.
 #[test]
 fn algorithm_and_prefix_read_the_header_as_go() {
-    use nats_nkeys::{Algorithm, algorithm, prefix};
+    use nats_nkeys::{algorithm, prefix};
 
     const ACCOUNT: u8 = 0;
     const SEED: u8 = 18 << 3;

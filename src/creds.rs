@@ -519,18 +519,14 @@ fn not_a_creds_seed() -> Error {
 /// Whether `line` is an nkey: a seed or a public key of any role, curve keys included.
 fn is_nkey(line: &str) -> bool {
     is_seed(line)
-        || crate::classical_public_key(line, crate::PqTaker::Raw32).is_ok()
+        || crate::decode_public_key_bytes(line.as_bytes()).is_ok()
         || is_pq_public_key(line)
 }
 
 /// Whether `line` is a full post-quantum public key of any role whose key material parses, in
 /// every build.
 fn is_pq_public_key(line: &str) -> bool {
-    crate::pqcodec::looks_like_pq_public_key_or_id(line)
-        && crate::pqcodec::decode(line.as_bytes()).is_ok_and(|d| {
-            d.kind == crate::pqcodec::KeyKind::PublicKey
-                && crate::pqcodec::pq_public_key_is_valid(d.alg, &d.payload)
-        })
+    crate::pqcodec::looks_like_pq_public_key_or_id(line) && crate::checked_public_key(line).is_ok()
 }
 
 fn no_key_found() -> Error {

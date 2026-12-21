@@ -17,7 +17,8 @@
 
 use nats_nkeys::error::{Error, ErrorKind};
 use nats_nkeys::{
-    CurveAlgorithm, KeyPair, KeyPairType, SigningAlgorithm, XKey, decode_seed, from_public_key,
+    Algorithm, CurveAlgorithm, KeyPair, KeyPairType, SigningAlgorithm, XKey, decode_seed,
+    from_public_key,
 };
 
 /// Curve key pairs from Go nkeys (main, commit 01d28ce of nats-io/nkeys):
@@ -221,8 +222,12 @@ fn key_strings_agree_with_go() {
         let public = XKey::from_public_key(k.public_key).unwrap();
         assert_eq!(public.public_key(), k.public_key);
         // The module-level decoders give the same bytes.
-        assert_eq!(decode_seed(k.seed).unwrap(), (23 << 3, raw));
-        assert_eq!(from_public_key(k.public_key).unwrap().0, 23 << 3);
+        assert_eq!(
+            decode_seed(k.seed).unwrap(),
+            (23 << 3, Algorithm::X25519, raw.to_vec())
+        );
+        let (prefix, alg, _) = from_public_key(k.public_key).unwrap();
+        assert_eq!((prefix, alg), (23 << 3, Algorithm::X25519));
     }
 }
 

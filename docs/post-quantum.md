@@ -71,6 +71,15 @@ to reach Go's verdicts.
   `is_valid_id` and the typed `is_valid_*_id`. `check_public_key` and `is_valid_public_*` accept
   full post-quantum public keys. An ID is not a public key and a full post-quantum public key is not
   an ID (`IncorrectKeyType`).
+- The module-level `decode_seed` and `from_public_key` are Go nkeys main's `DecodeSeed` and
+  `FromPublicKey`: each returns the prefix byte, the `Algorithm` and a `Vec<u8>`, for a seed or
+  full public key of any algorithm, in every build, since they decode and make no key.
+  `from_public_key` checks the key material as `FromPublicKey` does (an X-Wing key's ML-KEM-768
+  part, with the crate's own check, compiled into every build); `decode_seed`'s seed is not wiped.
+  Whether a build can use a key is what `KeyPair::from_public_key`, `XKey::from_public_key` and
+  `check_public_key` answer. 0.2.0 made this change; 0.1 returned
+  `(u8, [u8; 32])` and refused every post-quantum string with `InvalidAlgorithm`, as Go v0.5.1's
+  classical-only `Decode` and `DecodeSeed` did.
 - In every build, `algorithm` and `prefix` (Go's `Algorithm` and `Prefix`) read only the encoding,
   the CRC and the header of a key string of any kind, and a seed's length: nothing is trimmed, and
   any other kind of key may have a payload of any length.

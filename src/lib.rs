@@ -94,13 +94,14 @@
 //! [`KeyPairType`], [`Algorithm`], [`SigningAlgorithm`], [`CurveAlgorithm`] and
 //! [`ErrorKind`](error::ErrorKind) are `#[non_exhaustive]`. Outside the concrete modules, seeds,
 //! public keys and signatures cross the API as strings, slices and `Vec<u8>`, so other algorithms
-//! can be added in a minor release. Two exceptions are kept from the `nkeys` crate, both for the
-//! 32-byte keys of today: the module-level [`from_public_key`] and [`decode_seed`] return
-//! `(u8, [u8; 32])`. The concrete [`ed25519::KeyPair::from_raw_seed`] takes a `&[u8; 32]`, as its
-//! type names the algorithm. A key type with other sizes gets functions of its own. `XKey`, under
-//! `xkeys`, is the curve key type: an X25519 key, whose `seal_with_nonce` takes 24-byte nonces,
-//! and with `xkeys-pq` also an X-Wing key (one type for both, as Go has one curve key type), whose
-//! strings run to 4,053 characters.
+//! can be added in a minor release: the module-level [`from_public_key`] and [`decode_seed`]
+//! return the prefix byte, the [`Algorithm`] and a `Vec<u8>`, as Go nkeys main's `FromPublicKey`
+//! and `DecodeSeed` return the algorithm, for keys of every algorithm. Two functions keep a fixed
+//! size, where the type or the method names the algorithm: the concrete
+//! [`ed25519::KeyPair::from_raw_seed`] takes a `&[u8; 32]`, and an X25519 `XKey`'s
+//! `seal_with_nonce` takes a 24-byte nonce. `XKey`, under `xkeys`, is the curve key type: an
+//! X25519 key and, with `xkeys-pq`, also an X-Wing key (one type for both, as Go has one curve key
+//! type), whose strings run to 4,053 characters.
 //!
 //! ## Algorithms
 //!
@@ -139,7 +140,9 @@
 //! strings: [`is_post_quantum_key`] tells them apart, [`parse_key_file`] finds them, and
 //! [`parse_decorated_jwt`] never hands out a post-quantum seed or private key as a JWT.
 //! [`algorithm`] and [`prefix`] read the [`Algorithm`] and prefix byte of any key string from its
-//! header, as Go's `Algorithm` and `Prefix` do. A build without `pq` refuses a valid ML-DSA key in
+//! header, as Go's `Algorithm` and `Prefix` do, and the module-level [`decode_seed`] and
+//! [`from_public_key`] decode a seed or full public key of any algorithm, as Go's `DecodeSeed`
+//! and `FromPublicKey` do. A build without `pq` refuses a valid ML-DSA key in
 //! [`KeyPair::from_seed`] and [`KeyPair::from_public_key`] (and one without `xkeys-pq` an X-Wing
 //! key in `XKey::from_seed` and `XKey::from_public_key`) with
 //! [`PostQuantumNotEnabled`](error::ErrorKind::PostQuantumNotEnabled), naming the feature, rather
@@ -176,11 +179,12 @@
 //! then accepts X-Wing curve keys, even without `xkeys-pq`); `parse_decorated_nkey` and
 //! `parse_decorated_user_nkey`. In the same way, `xkeys-pq` makes `XKey::from_seed` and
 //! `XKey::from_public_key` accept X-Wing keys for every `xkeys` user in the build.
-//! `public_key()` and `seed()` then return 61 to 4,156 characters for a post-quantum key. Code
-//! that needs a classical key should check for one, with `matches!(kp, KeyPair::Ed25519(_))`
-//! (which compiles in every build, since `KeyPair` is `#[non_exhaustive]`) or the string's
-//! length, not rely on these functions to refuse others, and should not size storage for 56 or
-//! 58 characters.
+//! `public_key()` and `seed()` then return 61 to 4,156 characters for a post-quantum key. The
+//! module-level `decode_seed` and `from_public_key` take post-quantum seeds and keys in every
+//! build, whatever the features. Code that needs a classical key should check for one, with
+//! `matches!(kp, KeyPair::Ed25519(_))` (which compiles in every build, since `KeyPair` is
+//! `#[non_exhaustive]`), the [`Algorithm`] the decoders return, or the string's length, not rely
+//! on these functions to refuse others, and should not size storage for 56 or 58 characters.
 //!
 //! ## Features and targets
 //!
@@ -247,14 +251,14 @@ pub use creds::{
     parse_decorated_jwt, parse_decorated_nkey, parse_decorated_user_nkey, parse_key_file,
 };
 #[cfg(feature = "pq")]
+pub(crate) use pq::fill_random;
+#[cfg(feature = "pq")]
 pub use pq::{
     CONTEXT_CLIENT_AUTH_NONCE_V1, CONTEXT_LEAF_AUTH_NONCE_V1, CONTEXT_PROXY_AUTH_NONCE_V1,
     MAX_CONTEXT_LENGTH, check_id, decode_key, encode_public_key, encode_seed, id_from_public_key,
     is_valid_account_id, is_valid_cluster_id, is_valid_curve_id, is_valid_id, is_valid_operator_id,
     is_valid_server_id, is_valid_user_id, match_public_key_to_id,
 };
-#[cfg(feature = "pq")]
-pub(crate) use pq::{fill_random, pq_public_key};
 // In every build: `algorithm` gives one, with or without `pq`, and every key constructor takes
 // one of the two narrower types; a build refuses the algorithms it cannot make at run time.
 pub use pqcodec::{Algorithm, CurveAlgorithm, SigningAlgorithm};
@@ -737,49 +741,163 @@ impl TryFrom<u8> for KeyPairType {
 // ---------------------------------------------------------------------------------------------
 // Module-level decoding
 
-/// Decodes an encoded public key of any role, curve keys included, into its prefix byte and
-/// its 32 key bytes: Go nkeys' `FromPublicKey`, for the 32-byte keys of Ed25519 and X25519. Most
-/// code wants [`KeyPair::from_public_key`] instead.
+/// Decodes an encoded public key of any role and algorithm, curve keys included, into its prefix
+/// byte (such as `20 << 3` for a user), its [`Algorithm`] and its key bytes: Go nkeys main's
+/// `FromPublicKey`, which returns the three in a public-only key pair. Most code wants
+/// [`KeyPair::from_public_key`] instead.
 ///
 /// Whitespace around the key is ignored, as Go's `FromPublicKey` ignores it (see "Keys" in the
-/// crate documentation); what is left must be the canonical encoding. An Ed25519 key that is
-/// small-order or not a curve point is refused with
-/// [`VerifyError`](error::ErrorKind::VerifyError); neither check applies to a curve (`X`) key,
-/// as in Go nkeys. Unlike Go's `FromPublicKey`, which refuses only the small-order ones, it
-/// refuses an Ed25519 key that is not a curve point.
+/// crate documentation); what is left must be the canonical encoding of a full public key. The
+/// key bytes are those of the algorithm, checked as Go checks them:
 ///
-/// A valid post-quantum key string, seed, public key, ID or private key, is refused with
-/// [`InvalidAlgorithm`](error::ErrorKind::InvalidAlgorithm) in every build, as Go's
-/// classical-only `Decode` and `DecodeSeed` refuse one with `ErrInvalidAlgorithm`: this
-/// function gives 32-byte keys only (`decode_key`, under the `pq` feature, decodes every key).
-pub fn from_public_key(source: &str) -> Result<(u8, [u8; 32])> {
-    classical_public_key(trim_key(source), PqTaker::Raw32)
+/// - Ed25519 (32 bytes): a small-order key is refused with
+///   [`VerifyError`](error::ErrorKind::VerifyError), as Go refuses it, and so is a key that is
+///   not a curve point, which Go takes (no signature verifies under such a key, in Go either).
+/// - X25519 (32 bytes): any key, as in Go.
+/// - ML-DSA-44, ML-DSA-65 and ML-DSA-87 (1,312, 1,952 and 2,592 bytes): the length, which is all
+///   FIPS 204's `pkDecode`, and Go's `mldsa.NewPublicKey`, ask of a key.
+/// - X-Wing with ML-DSA-44 (2,528 bytes): the length, then an ML-KEM-768 part that passes the
+///   modulus check, as Go's `crypto/hpke` requires, else
+///   [`VerifyError`](error::ErrorKind::VerifyError).
+///
+/// It decodes; it makes no key. So it takes a full public key of every algorithm in every build,
+/// with or without the `pq`, `xkeys` and `xkeys-pq` features, as [`decode_seed`] takes every seed:
+/// the checks above need none of them. Whether this build can use the key is what
+/// [`KeyPair::from_public_key`], `XKey::from_public_key` and [`check_public_key`] answer.
+///
+/// A post-quantum ID, which names a key but cannot verify, is refused with
+/// [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType) (Go's `ErrKeyIDNotPublicKey`), and
+/// so is a post-quantum seed or private key; a classical seed or private key is refused as a
+/// malformed public key.
+///
+/// ```
+/// use nats_nkeys::{Algorithm, KeyPair, SigningAlgorithm};
+///
+/// # fn main() -> Result<(), nats_nkeys::error::Error> {
+/// let user = KeyPair::new_user(SigningAlgorithm::Ed25519)?;
+/// let (prefix, alg, key) = nats_nkeys::from_public_key(&user.public_key())?;
+/// assert_eq!((prefix, alg, key.len()), (20 << 3, Algorithm::Ed25519, 32));
+/// # Ok(())
+/// # }
+/// ```
+pub fn from_public_key(source: &str) -> Result<(u8, Algorithm, Vec<u8>)> {
+    let source = trim_key(source);
+    if pqcodec::looks_like_pq_public_key_or_id(source) {
+        let decoded = checked_public_key(source)?;
+        let role = decoded.role.as_ref().expect("a public key has a role");
+        return Ok((
+            codec::prefix_byte(role),
+            decoded.alg,
+            decoded.payload.to_vec(),
+        ));
+    }
+    let (prefix, key) = classical_public_key(source)?;
+    Ok((prefix, classical_algorithm(prefix), key.to_vec()))
 }
 
-/// Decodes an encoded seed of any role, curve seeds included, into its role's prefix byte
-/// (such as `20 << 3` for a user) and its 32 seed bytes: Go nkeys' `DecodeSeed`. Most code wants
-/// [`KeyPair::from_seed`] instead.
+/// Decodes an encoded seed of any role and algorithm, curve seeds included, into its role's
+/// prefix byte (such as `20 << 3` for a user), its [`Algorithm`] and its seed bytes: Go nkeys
+/// main's `DecodeSeed`. Most code wants [`KeyPair::from_seed`] or `XKey::from_seed` instead.
 ///
-/// The seed bytes are returned by value and are **not** wiped: the caller is responsible for
-/// them. Whitespace around the seed is ignored, as Go's `DecodeSeed` ignores it; what is left
-/// must be the canonical encoding.
+/// It decodes; it makes no key. So it takes a seed of every algorithm in every build, with or
+/// without the `pq` and `xkeys-pq` features: an ML-DSA seed such as `SUPQ2…` (61 characters) as
+/// well as an Ed25519 or X25519 one (58). Every seed is 32 bytes today; the type leaves room for
+/// other lengths.
 ///
-/// A valid post-quantum key string is refused with
-/// [`InvalidAlgorithm`](error::ErrorKind::InvalidAlgorithm) in every build, as Go's `DecodeSeed`
-/// refuses a post-quantum seed with `ErrInvalidAlgorithm`.
-pub fn decode_seed(source: &str) -> Result<(u8, [u8; 32])> {
+/// The seed bytes are returned in a plain `Vec`, which is **not** wiped when dropped: the caller
+/// is responsible for them. Whitespace around the seed is ignored, as Go's `DecodeSeed` ignores
+/// it; what is left must be the canonical encoding. Go refuses everything below too; the kinds
+/// are the crate's:
+///
+/// - a role and an algorithm that do not go together (such as `SXPQ2…`):
+///   [`InvalidAlgorithm`](error::ErrorKind::InvalidAlgorithm);
+/// - an unknown role or parameter, or a reserved bit set in the fourth byte of a post-quantum
+///   seed's header: [`InvalidPrefix`](error::ErrorKind::InvalidPrefix);
+/// - a post-quantum public key, ID or private key:
+///   [`IncorrectKeyType`](error::ErrorKind::IncorrectKeyType);
+/// - any other length than 58, or 61 with `PQ` after the role letter:
+///   [`InvalidKeyLength`](error::ErrorKind::InvalidKeyLength). A reserved bit set in the third
+///   byte of a post-quantum header changes the `Q`, so such a 61-character string is refused
+///   here;
+/// - an encoding that is not canonical, or a checksum that does not match:
+///   [`CodecFailure`](error::ErrorKind::CodecFailure),
+///   [`ChecksumFailure`](error::ErrorKind::ChecksumFailure).
+///
+/// ```
+/// use nats_nkeys::Algorithm;
+///
+/// # fn main() -> Result<(), nats_nkeys::error::Error> {
+/// let go_v05_user_seed = "SUPQ2ABAEERCGJBFEYTSQKJKFMWC2LRPGAYTEMZUGU3DOOBZHI5TYPJ6H6KR2";
+/// let (prefix, alg, seed) = nats_nkeys::decode_seed(go_v05_user_seed)?;
+/// assert_eq!((prefix, alg), (20 << 3, Algorithm::MlDsa44));
+/// assert_eq!(seed, (0x20..0x40).collect::<Vec<u8>>());
+/// # Ok(())
+/// # }
+/// ```
+pub fn decode_seed(source: &str) -> Result<(u8, Algorithm, Vec<u8>)> {
     let source = trim_key(source);
-    if let Some(e) = post_quantum_refusal(source, PqTaker::Raw32) {
-        return Err(e);
+    // A string shaped like any post-quantum key goes to the post-quantum decoder, which gives a
+    // corrupted one its own error and refuses another kind, as `from_public_key` refuses a seed.
+    if pqcodec::looks_like_pq_seed(source) || pqcodec::looks_like_pq_public_key_or_id(source) {
+        let decoded = pqcodec::decode_kind(source, pqcodec::KeyKind::Seed)?;
+        let role = decoded.role.as_ref().expect("a seed has a role");
+        return Ok((
+            codec::prefix_byte(role),
+            decoded.alg,
+            decoded.payload.to_vec(),
+        ));
     }
     decode_seed_bytes(source.as_bytes())
 }
 
-/// [`from_public_key`] without its trimming: the canonical string only, with `taker` saying who
-/// refuses a post-quantum string. The checks use it with [`PqTaker::Check`], since Go's
-/// `IsValidPublic*Key` trim nothing.
-pub(crate) fn classical_public_key(source: &str, taker: PqTaker) -> Result<(u8, [u8; 32])> {
-    if let Some(e) = post_quantum_refusal(source, taker) {
+/// A full public key of any algorithm, decoded and its key material checked, in every build: Go
+/// nkeys' `decodePublicKey`. Any other kind of key string is refused with
+/// `pqcodec::wrong_kind`. The key material is checked as Go checks it, but for Ed25519, which
+/// the crate's classical decoder checks (small-order keys and keys that are not curve points
+/// refused); `pqcodec::pq_public_key_is_valid`, the post-quantum check, is compiled into every
+/// build. The module-level `from_public_key`, `check_public_key`, `is_valid_public_key`,
+/// `id_from_public_key` and the key-file parser all use it.
+pub(crate) fn checked_public_key(source: &str) -> Result<pqcodec::DecodedKey> {
+    let decoded = pqcodec::decode_kind(source, pqcodec::KeyKind::PublicKey)?;
+    let valid = match decoded.alg {
+        Algorithm::Ed25519 => decode_public_key_bytes(source.as_bytes()).is_ok(),
+        Algorithm::X25519 => true,
+        alg => pqcodec::pq_public_key_is_valid(alg, &decoded.payload),
+    };
+    if valid {
+        Ok(decoded)
+    } else {
+        Err(invalid_key_material(decoded.alg))
+    }
+}
+
+/// The algorithm of a classical key or seed of the role whose prefix byte is `prefix`: X25519 for
+/// the curve role, Ed25519 for every other.
+fn classical_algorithm(prefix: u8) -> Algorithm {
+    if prefix == codec::PREFIX_BYTE_CURVE {
+        Algorithm::X25519
+    } else {
+        Algorithm::Ed25519
+    }
+}
+
+/// The refusal of a full public key of the right length whose key material does not parse: an
+/// X-Wing key whose ML-KEM-768 part fails the modulus check, or an Ed25519 key.
+fn invalid_key_material(alg: Algorithm) -> Error {
+    match alg {
+        Algorithm::XWingMlDsa44 => err!(
+            VerifyError,
+            "not a valid X-Wing public key: its ML-KEM-768 part fails the modulus check"
+        ),
+        _ => ed25519::invalid_ed25519_key(),
+    }
+}
+
+/// A classical public key, without the trimming of [`from_public_key`]: the canonical string
+/// only, as Go's `IsValidPublic*Key` take it. A string shaped like a post-quantum key is refused
+/// as [`post_quantum_refusal`] refuses it for a check.
+fn classical_public_key(source: &str) -> Result<(u8, [u8; 32])> {
+    if let Some(e) = post_quantum_refusal(source, PqTaker::Check) {
         return Err(e);
     }
     decode_public_key_bytes(source.as_bytes())
@@ -797,20 +915,21 @@ pub(crate) fn trim_key(source: &str) -> &str {
 
 pub(crate) fn decode_public_key_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
     let mut key = [0u8; 32];
-    let role = codec::decode_public_key(source, &mut key)
-        .map_err(|e| public_key_error(e, source.len()))?;
+    let role =
+        codec::decode_public_key(source, &mut key).map_err(|e| public_key_error(e, source))?;
     if codec::is_ed25519_role(&role) {
         ed25519::parse_verifying_key(&key)?;
     }
     Ok((codec::prefix_byte(&role), key))
 }
 
-pub(crate) fn decode_seed_bytes(source: &[u8]) -> Result<(u8, [u8; 32])> {
+/// A classical (Ed25519 or X25519) seed through the codec core, as [`decode_seed`] returns it.
+/// The decoding buffer is wiped; the seed is copied from it straight into the returned `Vec`.
+pub(crate) fn decode_seed_bytes(source: &[u8]) -> Result<(u8, Algorithm, Vec<u8>)> {
     let mut raw = zeroize::Zeroizing::new([0u8; codec::RAW_SEED_LEN]);
-    let role = codec::decode_seed(source, &mut raw).map_err(|e| seed_error(e, source.len()))?;
-    let mut seed = [0u8; 32];
-    seed.copy_from_slice(&raw[2..34]);
-    Ok((codec::prefix_byte(&role), seed))
+    let role = codec::decode_seed(source, &mut raw).map_err(|e| seed_error(e, source))?;
+    let prefix = codec::prefix_byte(&role);
+    Ok((prefix, classical_algorithm(prefix), raw[2..34].to_vec()))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -891,26 +1010,26 @@ pub(crate) enum PqTaker {
     /// A curve key's public key: `XKey::from_public_key` without `xkeys-pq`.
     #[cfg_attr(any(not(feature = "xkeys"), feature = "xkeys-pq"), allow(dead_code))]
     CurvePublicKey,
-    /// A 32-byte classical key or seed: the module-level `from_public_key` and `decode_seed`.
-    Raw32,
-    /// A public key to check: `check_public_key` and the `is_valid_public_*` functions, which
-    /// take full post-quantum public keys under `pq` and reach here only without it.
+    /// A classical public key: `classical_public_key`, for `check_public_key` and the
+    /// `is_valid_public_*` functions (which take full post-quantum public keys under `pq` and
+    /// reach here with one only without it), and for the module-level `from_public_key` (which
+    /// takes them in every build and sends only other post-quantum strings, seeds, here).
     Check,
 }
 
 /// The refusal of a valid post-quantum key string by a function that cannot take it in this
-/// build, so that the error names the reason (the missing feature, the wrong kind of key, or, for
-/// the module-level 32-byte decoders, the algorithm) rather than a length; or `None` if `source`
-/// is not shaped like a post-quantum string, which then goes to the classical decoder as before.
-/// A string shaped like one (its length and the `PQ` after the role letter) that does not decode
-/// is refused with the post-quantum decoder's own error, as a build with `pq` refuses it.
+/// build, so that the error names the reason (the missing feature or the wrong kind of key)
+/// rather than a length; or `None` if `source` is not shaped like a post-quantum string, which
+/// then goes to the classical decoder as before. A string shaped like one (its length and the
+/// `PQ` after the role letter) that does not decode is refused with the post-quantum decoder's
+/// own error, as a build with `pq` refuses it.
 pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error> {
     let shaped = match taker {
         PqTaker::SigningSeed | PqTaker::CurveSeed => pqcodec::looks_like_pq_seed(source),
         PqTaker::SigningPublicKey | PqTaker::CurvePublicKey => {
             pqcodec::looks_like_pq_public_key_or_id(source)
         }
-        PqTaker::Raw32 | PqTaker::Check => {
+        PqTaker::Check => {
             pqcodec::looks_like_pq_seed(source) || pqcodec::looks_like_pq_public_key_or_id(source)
         }
     };
@@ -922,12 +1041,7 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
         Err(e) => return Some(e.to_error()),
     };
     let alg = decoded.alg.name();
-    let kind = match decoded.kind {
-        pqcodec::KeyKind::Seed => "seed",
-        pqcodec::KeyKind::PublicKey => "public key",
-        pqcodec::KeyKind::Id => "key ID",
-        pqcodec::KeyKind::PrivateKey => "private key",
-    };
+    let kind = pqcodec::kind_noun(decoded.kind);
     // The role, as in "a post-quantum ml-dsa-44 user seed"; a private key has none.
     let role = decoded
         .role
@@ -936,23 +1050,12 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
     let curve = decoded.alg.is_curve();
     let signing = matches!(taker, PqTaker::SigningSeed | PqTaker::SigningPublicKey);
     let curve_taker = matches!(taker, PqTaker::CurveSeed | PqTaker::CurvePublicKey);
-    Some(if taker == PqTaker::Raw32 {
-        // Go's classical-only Decode and DecodeSeed refuse every post-quantum string with
-        // ErrInvalidAlgorithm, whatever the build; so do these, whatever the features.
-        err!(
-            InvalidAlgorithm,
-            "a post-quantum {} {}{}; this function gives the 32-byte keys of Ed25519 and X25519 \
-             only (decode_key, under the `pq` feature, decodes every key)",
-            alg,
-            role,
-            kind
-        )
-    } else if taker == PqTaker::Check && decoded.kind != pqcodec::KeyKind::PublicKey {
-        err!(
-            IncorrectKeyType,
-            "expected a public key, got a post-quantum {}",
-            kind
-        )
+    let want = match taker {
+        PqTaker::SigningSeed | PqTaker::CurveSeed => pqcodec::KeyKind::Seed,
+        _ => pqcodec::KeyKind::PublicKey,
+    };
+    Some(if decoded.kind != want {
+        pqcodec::wrong_kind(want, &decoded)
     } else if signing && curve {
         err!(
             IncorrectKeyType,
@@ -966,13 +1069,6 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
             "a post-quantum {} {}{}, not a curve key; use KeyPair",
             alg,
             role,
-            kind
-        )
-    } else if decoded.kind != pqcodec::KeyKind::Seed && decoded.kind != pqcodec::KeyKind::PublicKey
-    {
-        err!(
-            IncorrectKeyType,
-            "expected a public key, got a post-quantum {}, which cannot verify",
             kind
         )
     } else if curve_taker {
@@ -1012,7 +1108,7 @@ pub(crate) fn post_quantum_refusal(source: &str, taker: PqTaker) -> Option<Error
 pub fn check_public_key(source: &str, expected: KeyPairType) -> Result<()> {
     #[cfg(feature = "pq")]
     if pqcodec::looks_like_pq_public_key_or_id(source) {
-        let decoded = pq_public_key(source)?;
+        let decoded = checked_public_key(source)?;
         let role = decoded.role().expect("a public key has a role");
         return if role == expected {
             Ok(())
@@ -1020,7 +1116,7 @@ pub fn check_public_key(source: &str, expected: KeyPairType) -> Result<()> {
             Err(wrong_role(&expected, &role))
         };
     }
-    let (prefix, _) = classical_public_key(source, PqTaker::Check)?;
+    let (prefix, _) = classical_public_key(source)?;
     if prefix == codec::prefix_byte(&expected) {
         Ok(())
     } else {
@@ -1043,9 +1139,9 @@ pub fn check_public_key(source: &str, expected: KeyPairType) -> Result<()> {
 pub fn is_valid_public_key(source: &str) -> bool {
     #[cfg(feature = "pq")]
     if pqcodec::looks_like_pq_public_key_or_id(source) {
-        return pq_public_key(source).is_ok();
+        return checked_public_key(source).is_ok();
     }
-    classical_public_key(source, PqTaker::Check).is_ok()
+    classical_public_key(source).is_ok()
 }
 
 /// Whether `source` is a valid encoded user public key. Go nkeys' `IsValidPublicUserKey`.
@@ -1147,16 +1243,26 @@ pub(crate) fn role_name(role: &KeyPairType) -> &'static str {
     }
 }
 
+/// How long a refused key string is, for its error message: its characters, and its bytes as
+/// well where the two differ (the length checks count bytes; a key string is ASCII).
+fn length_of(source: &[u8]) -> String {
+    let chars = core::str::from_utf8(source).map_or(source.len(), |s| s.chars().count());
+    if chars == source.len() {
+        format!("{chars} characters")
+    } else {
+        format!("{chars} characters ({} bytes)", source.len())
+    }
+}
+
 /// The error for a refused public key. Built from the core's reason and the input's length
 /// alone, so it cannot echo the input.
-pub(crate) fn public_key_error(e: CodecError, len: usize) -> Error {
+pub(crate) fn public_key_error(e: CodecError, source: &[u8]) -> Error {
     match e {
         CodecError::Length => err!(
             InvalidKeyLength,
-            "expected a {}-byte public key, got {} bytes; whitespace around a key is ignored, \
+            "not the length of a public key, got {}; whitespace around a key is ignored, \
              whitespace inside it is not",
-            codec::ENCODED_PUBLIC_KEY_LEN,
-            len
+            length_of(source)
         ),
         CodecError::Encoding => err!(CodecFailure, "not a canonical nkey encoding"),
         CodecError::Checksum => err!(ChecksumFailure, "checksum mismatch"),
@@ -1176,14 +1282,13 @@ pub(crate) fn public_key_error(e: CodecError, len: usize) -> Error {
 
 /// The error for a refused seed. Built from the core's reason and the input's length alone,
 /// so it cannot echo the seed.
-pub(crate) fn seed_error(e: CodecError, len: usize) -> Error {
+pub(crate) fn seed_error(e: CodecError, source: &[u8]) -> Error {
     match e {
         CodecError::Length => err!(
             InvalidKeyLength,
-            "expected a {}-byte seed, got {} bytes; whitespace around a key is ignored, whitespace \
-             inside it is not",
-            codec::ENCODED_SEED_LEN,
-            len
+            "not the length of a seed (58 characters, or 61 with `PQ` after the role letter), got \
+             {}; whitespace around a key is ignored, whitespace inside it is not",
+            length_of(source)
         ),
         CodecError::Encoding => err!(CodecFailure, "not a canonical nkey encoding"),
         CodecError::Checksum => err!(ChecksumFailure, "checksum mismatch"),

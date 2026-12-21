@@ -39,14 +39,15 @@ fuzz_target!(|data: &[u8]| {
         nats_nkeys::from_public_key(t).as_ref().ok()
     );
     // A key a constructor accepts is one `decode_key` reads as a public key of the same role and
-    // algorithm. `from_public_key` takes it only if it is a 32-byte (Ed25519 or X25519) key: it
-    // refuses a post-quantum one, as Go's classical-only `Decode` does.
+    // algorithm, and `from_public_key`, which takes every algorithm in every build, as Go nkeys
+    // main's `FromPublicKey` does, gives that algorithm and the same key bytes.
     let key_of = |role: KeyPairType, alg: Algorithm| {
         let d = nats_nkeys::decode_key(s).unwrap();
         assert_eq!(d.kind(), KeyKind::PublicKey);
         assert_eq!(d.role(), Some(role));
         assert_eq!(d.algorithm(), alg);
-        assert_eq!(decoded.is_ok(), !alg.is_post_quantum());
+        let (_, got, key) = decoded.as_ref().unwrap();
+        assert_eq!((*got, &key[..]), (alg, d.payload()));
         assert_eq!(nats_nkeys::is_post_quantum_key(s), alg.is_post_quantum());
     };
     if let Ok(kp) = KeyPair::from_public_key(s) {
@@ -62,12 +63,13 @@ fuzz_target!(|data: &[u8]| {
         assert!(!nats_nkeys::is_valid_public_key(s));
     }
     // A decoded key's role is the one the typed check accepts, and no other. A post-quantum
-    // public key, which `from_public_key` refuses, is refused by the typed check of any other
-    // role (its own role's check also checks the key material); any other string by every check.
+    // public key that `from_public_key` refuses, whose key material does not parse, is refused by
+    // the typed check of any other role (its own role's check also checks the key material); any
+    // other string by every check.
     let pq_public = nats_nkeys::decode_key(t)
         .ok()
         .filter(|d| d.kind() == KeyKind::PublicKey && d.algorithm().is_post_quantum());
-    if let Ok((prefix, _)) = decoded {
+    if let Ok((prefix, _, _)) = decoded {
         let role = KeyPairType::try_from(prefix).unwrap();
         assert!(nats_nkeys::check_public_key(t, role.clone()).is_ok());
         assert!(nats_nkeys::check_public_key(t, other_role(&role)).is_err());

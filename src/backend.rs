@@ -288,8 +288,9 @@ mod tests {
             let key = SecretKey::from_seed(&seed).unwrap();
             assert_eq!(key.seed(), &seed);
             let vk = key.verifying_key().unwrap();
-            let (_, want) = crate::from_public_key(pair["public_key"].as_str().unwrap()).unwrap();
-            assert_eq!(vk.as_bytes(), &want);
+            let (_, _, want) =
+                crate::from_public_key(pair["public_key"].as_str().unwrap()).unwrap();
+            assert_eq!(vk.as_bytes().as_slice(), want.as_slice());
             for sig in pair["signatures"].as_array().unwrap() {
                 let msg = hex(sig["message"].as_str().unwrap());
                 let want = hex(sig["signature"].as_str().unwrap());

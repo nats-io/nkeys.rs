@@ -19,7 +19,7 @@ use crate::codec::KeyPairType;
 use crate::error::Error;
 use crate::pqcodec::{self, Algorithm, DecodedKey, KeyKind};
 use crate::secret::{SecretString, secret_from_ascii};
-use crate::{KeyPair, Result, ed25519, err, mldsa};
+use crate::{KeyPair, Result, err, mldsa};
 
 // ---------------------------------------------------------------------------------------------
 // Signing contexts
@@ -100,7 +100,7 @@ fn curve_key_refused() -> Error {
 
 /// [`KeyPair::from_seed`] for a string of the length of a post-quantum seed.
 pub(crate) fn key_pair_from_pq_seed(source: &str) -> Result<KeyPair> {
-    let decoded = mldsa::decode_kind(source, KeyKind::Seed)?;
+    let decoded = pqcodec::decode_kind(source, KeyKind::Seed)?;
     if decoded.alg.is_curve() {
         return Err(curve_key_refused());
     }
@@ -109,7 +109,7 @@ pub(crate) fn key_pair_from_pq_seed(source: &str) -> Result<KeyPair> {
 
 /// [`KeyPair::from_public_key`] for a string of the length of a post-quantum public key or ID.
 pub(crate) fn key_pair_from_pq_public_key(source: &str) -> Result<KeyPair> {
-    let decoded = mldsa::decode_kind(source, KeyKind::PublicKey)?;
+    let decoded = pqcodec::decode_kind(source, KeyKind::PublicKey)?;
     if decoded.alg.is_curve() {
         return Err(curve_key_refused());
     }
@@ -192,32 +192,6 @@ pub fn encode_public_key(role: KeyPairType, alg: Algorithm, key: &[u8]) -> Resul
     pqcodec::encode_public_key(&role, alg, key).map_err(|e| e.to_error())
 }
 
-/// Decodes a full public key of any algorithm and checks its key material as Go nkeys'
-/// `FromPublicKey` does, and an Ed25519 key as the crate's own `from_public_key` does.
-pub(crate) fn pq_public_key(source: &str) -> Result<DecodedKey> {
-    let decoded = mldsa::decode_kind(source, KeyKind::PublicKey)?;
-    let valid = match decoded.alg {
-        Algorithm::Ed25519 => crate::decode_public_key_bytes(source.as_bytes()).is_ok(),
-        Algorithm::X25519 => true,
-        alg => pqcodec::pq_public_key_is_valid(alg, &decoded.payload),
-    };
-    if valid {
-        Ok(decoded)
-    } else {
-        Err(invalid_key_material(decoded.alg))
-    }
-}
-
-fn invalid_key_material(alg: Algorithm) -> Error {
-    match alg {
-        Algorithm::XWingMlDsa44 => err!(
-            VerifyError,
-            "not a valid X-Wing public key: its ML-KEM-768 part fails the modulus check"
-        ),
-        _ => ed25519::invalid_ed25519_key(),
-    }
-}
-
 /// The ID of an encoded full public key: the key itself for Ed25519 and X25519, and the hash ID
 /// for a post-quantum key. Go nkeys' `IDFromPublicKey`.
 ///
@@ -225,7 +199,7 @@ fn invalid_key_material(alg: Algorithm) -> Error {
 /// [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType) among them. Like the rest of
 /// the crate, and unlike Go, it refuses an Ed25519 key that is not a curve point.
 pub fn id_from_public_key(public: &str) -> Result<String> {
-    let decoded = pq_public_key(public)?;
+    let decoded = crate::checked_public_key(public)?;
     let role = decoded.role().expect("a public key has a role");
     Ok(pqcodec::id_of(&role, decoded.alg, &decoded.payload))
 }
@@ -258,11 +232,7 @@ fn decode_id(source: &str) -> Result<DecodedKey> {
             Ok(decoded)
         }
         (KeyKind::PublicKey, Algorithm::X25519) => Ok(decoded),
-        (kind, _) => Err(err!(
-            IncorrectKeyType,
-            "expected a key ID, got a {}",
-            mldsa::kind_noun(kind)
-        )),
+        _ => Err(pqcodec::wrong_kind(KeyKind::Id, &decoded)),
     }
 }
 

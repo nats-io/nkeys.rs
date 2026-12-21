@@ -10,6 +10,8 @@ as Go nkeys does on its main branch: the v1 API of
 tagged (no v1.0.0 is released; v0.5.1, the latest release, still defaults to Ed25519 and X25519).
 0.1 picked Ed25519 for signing keys and X25519 for curve keys; a default has to change some day,
 and the change is silent: the same code starts making keys that released clients cannot load.
+The module-level decoders follow Go nkeys main too: `from_public_key` and `decode_seed` return the
+algorithm and take keys of every algorithm, as Go's `FromPublicKey` and `DecodeSeed` do there.
 This is a breaking release. 0.1.0 is superseded; it is not yanked, and a `"0.1"` requirement never
 resolves to 0.2. Key strings, seeds and signatures do not
 change: the same role, algorithm and raw seed give the same bytes as in 0.1 and as in Go.
@@ -62,6 +64,27 @@ Changed (each with its migration):
   refused at run time with `PostQuantumNotEnabled`, naming the feature; 0.1 had no such
   constructor in those builds. The checks run in one order in every build: the role, a raw seed's
   length (`InvalidKeyLength`), the build, then the random number generator.
+- `from_public_key(source) -> Result<(u8, [u8; 32])>` → `-> Result<(u8, Algorithm, Vec<u8>)>`,
+  Go nkeys main's `FromPublicKey`: the prefix byte, the algorithm and the key bytes of a full
+  public key of any algorithm, its key material checked as Go checks it (and an Ed25519 key that
+  is not a curve point refused, as before). 0.1 refused every post-quantum string with
+  `InvalidAlgorithm`. Now a valid ML-DSA or X-Wing public key is returned in every build, with or
+  without `pq`, `xkeys` and `xkeys-pq`, since it decodes and makes no key (`KeyPair` and `XKey`'s
+  `from_public_key` and `check_public_key` still refuse a key the build cannot use, as in 0.1);
+  a post-quantum ID, private key or seed is refused with `IncorrectKeyType`. Migrate
+  `let (prefix, key) = from_public_key(s)?` to `let (prefix, alg, key) = from_public_key(s)?`;
+  code that needs a 32-byte key checks `alg` (`Algorithm::Ed25519` or `Algorithm::X25519`) and
+  converts with `<[u8; 32]>::try_from(key)`.
+- `decode_seed(source) -> Result<(u8, [u8; 32])>` → `-> Result<(u8, Algorithm, Vec<u8>)>`, Go
+  nkeys main's `DecodeSeed`: the prefix byte, the algorithm and the seed of any algorithm, in every
+  build, since it decodes and makes no key. 0.1 refused every post-quantum string with
+  `InvalidAlgorithm`; now a seed whose role and algorithm do not go together still gets it, a
+  post-quantum public key, ID or private key gets `IncorrectKeyType` ("expected a seed, got a
+  post-quantum public key"), as `from_public_key` refuses a seed, and a corrupted post-quantum
+  string still gets the post-quantum decoder's own error (`ChecksumFailure` and the like). The
+  seed is still not wiped. Migrate `let (prefix, seed) = decode_seed(s)?` to
+  `let (prefix, alg, seed) = decode_seed(s)?`, checking `alg` as above where a 32-byte classical
+  seed is needed.
 
 Removed (each with its replacement):
 

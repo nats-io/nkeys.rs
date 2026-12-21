@@ -219,7 +219,7 @@ impl KeyPair {
     /// [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType): use
     /// [`KeyPair::from_seed`](crate::KeyPair::from_seed) for any signing seed.
     pub fn from_seed(source: &str) -> Result<KeyPair> {
-        let decoded = decode_kind(crate::trim_key(source), KeyKind::Seed)?;
+        let decoded = pqcodec::decode_kind(crate::trim_key(source), KeyKind::Seed)?;
         let level = Level::of(decoded.alg).ok_or_else(|| not_mldsa(decoded.alg))?;
         let role = decoded.role.expect("a seed has a role");
         let mut seed = Zeroizing::new([0u8; 32]);
@@ -235,7 +235,7 @@ impl KeyPair {
     /// with [`IncorrectKeyType`](crate::error::ErrorKind::IncorrectKeyType): an ID names a key
     /// but cannot verify. Refuses an Ed25519 or curve key the same way.
     pub fn from_public_key(source: &str) -> Result<KeyPair> {
-        let decoded = decode_kind(crate::trim_key(source), KeyKind::PublicKey)?;
+        let decoded = pqcodec::decode_kind(crate::trim_key(source), KeyKind::PublicKey)?;
         let level = Level::of(decoded.alg).ok_or_else(|| not_mldsa(decoded.alg))?;
         Ok(KeyPair {
             kp_type: decoded.role.expect("a public key has a role"),
@@ -494,28 +494,4 @@ fn not_mldsa(alg: Algorithm) -> Error {
         "expected an ML-DSA key, got {}; use nats_nkeys::KeyPair, or XKey for curve keys",
         alg
     )
-}
-
-/// Decodes `source` and requires the given kind.
-pub(crate) fn decode_kind(source: &str, want: KeyKind) -> Result<pqcodec::DecodedKey> {
-    let decoded = pqcodec::decode(source.as_bytes()).map_err(|e| e.to_error())?;
-    if decoded.kind == want {
-        Ok(decoded)
-    } else {
-        Err(err!(
-            IncorrectKeyType,
-            "expected a {}, got a {}",
-            kind_noun(want),
-            kind_noun(decoded.kind)
-        ))
-    }
-}
-
-pub(crate) fn kind_noun(kind: KeyKind) -> &'static str {
-    match kind {
-        KeyKind::Seed => "seed",
-        KeyKind::PublicKey => "public key",
-        KeyKind::Id => "key ID, which names a key but cannot verify",
-        KeyKind::PrivateKey => "private key",
-    }
 }

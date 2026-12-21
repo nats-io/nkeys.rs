@@ -16,7 +16,7 @@
 
 use nats_nkeys::error::{Error, ErrorKind};
 use nats_nkeys::{
-    KeyPair, KeyPairType, SigningAlgorithm, parse_decorated_jwt, parse_decorated_nkey,
+    Algorithm, KeyPair, KeyPairType, SigningAlgorithm, parse_decorated_jwt, parse_decorated_nkey,
     parse_decorated_user_nkey, parse_key_file,
 };
 
@@ -185,7 +185,10 @@ fn seeds_of_other_roles() {
         KeyPair::from_raw_seed(KeyPairType::Cluster, SigningAlgorithm::Ed25519, &[4; 32]).unwrap();
     // A curve seed, built by hand so the test runs without the xkeys feature.
     let curve = "SXAACAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAN4QM";
-    assert_eq!(nats_nkeys::decode_seed(curve).unwrap(), (23 << 3, [1; 32]));
+    assert_eq!(
+        nats_nkeys::decode_seed(curve).unwrap(),
+        (23 << 3, Algorithm::X25519, vec![1; 32])
+    );
 
     for kp in [&account, &operator] {
         let seed = kp.seed().unwrap();

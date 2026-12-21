@@ -30,15 +30,28 @@ fuzz_target!(|data: &[u8]| {
         decoded.as_ref().ok(),
         nats_nkeys::decode_seed(t).as_ref().ok()
     );
+    // `decode_seed` takes a seed of every algorithm, as Go nkeys main's `DecodeSeed` does, and
+    // gives what `decode_key` reads from the same string: the seed's role, algorithm and bytes.
+    let as_seed = nats_nkeys::decode_key(t)
+        .ok()
+        .filter(|d| d.kind() == KeyKind::Seed);
+    match (&decoded, &as_seed) {
+        (Ok((prefix, alg, seed)), Some(d)) => {
+            assert_eq!(KeyPairType::try_from(*prefix).ok(), d.role());
+            assert_eq!(*alg, d.algorithm());
+            assert_eq!(&seed[..], d.payload());
+        }
+        (Err(_), None) => {}
+        _ => panic!("decode_seed and decode_key disagree on a seed"),
+    }
     // A seed a constructor accepts is one `decode_key` reads as a seed of the same role and
-    // algorithm. `decode_seed` takes it only if it is a 32-byte (Ed25519 or X25519) seed: it
-    // refuses a post-quantum one, as Go's classical-only `DecodeSeed` does.
+    // algorithm, and `decode_seed` gives that algorithm.
     let seed_of = |role: KeyPairType, alg: Algorithm| {
         let d = nats_nkeys::decode_key(s).unwrap();
         assert_eq!(d.kind(), KeyKind::Seed);
         assert_eq!(d.role(), Some(role));
         assert_eq!(d.algorithm(), alg);
-        assert_eq!(decoded.is_ok(), !alg.is_post_quantum());
+        assert_eq!(decoded.as_ref().ok().map(|(_, a, _)| *a), Some(alg));
         assert_eq!(nats_nkeys::is_post_quantum_key(s), alg.is_post_quantum());
     };
     if let Ok(kp) = KeyPair::from_seed(s) {
